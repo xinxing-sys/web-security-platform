@@ -41,3 +41,5 @@ app:
     port-start: 4292
     port-end: 4399
     start-timeout-seconds: 180
+    initial-lifetime-minutes: 120
+    expiry-scan-interval-ms: 60000

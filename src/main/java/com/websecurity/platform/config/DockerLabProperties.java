@@ -25,6 +25,18 @@ public class DockerLabProperties {
     @Value("${app.docker.start-timeout-seconds:180}")
     private Integer startTimeoutSeconds;
 
+    /**
+     * 新建靶场实例的初始有效时间，单位：分钟。
+     */
+    @Value("${app.docker.initial-lifetime-minutes:120}")
+    private Integer initialLifetimeMinutes;
+
+    /**
+     * 过期实例扫描间隔，单位：毫秒。
+     */
+    @Value("${app.docker.expiry-scan-interval-ms:60000}")
+    private Long expiryScanIntervalMs;
+
     public String getDockerExecutable() {
         return dockerExecutable;
     }
@@ -47,5 +59,13 @@ public class DockerLabProperties {
 
     public Integer getStartTimeoutSeconds() {
         return startTimeoutSeconds;
+    }
+
+    public Integer getInitialLifetimeMinutes() {
+        return initialLifetimeMinutes;
+    }
+
+    public Long getExpiryScanIntervalMs() {
+        return expiryScanIntervalMs;
     }
 }
