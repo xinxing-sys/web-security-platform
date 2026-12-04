@@ -1,19 +1,14 @@
-
 package com.websecurity.platform.controller;
-
-import com.websecurity.platform.common.ApiResponse;
 
 import com.websecurity.platform.common.ApiResponse;
 import com.websecurity.platform.entity.LabSession;
 import com.websecurity.platform.entity.SysUser;
 import com.websecurity.platform.service.LabInstanceService;
+import com.websecurity.platform.service.LabRenewalService;
 import com.websecurity.platform.service.LabSessionService;
 import com.websecurity.platform.vo.LabSessionVO;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.web.bind.annotation.*;
-
-
-
 
 @RestController
 @RequestMapping("/api/labs")
@@ -23,12 +18,16 @@ public class LabInstanceController {
 
     private final LabSessionService labSessionService;
 
+    private final LabRenewalService labRenewalService;
+
     public LabInstanceController(
             LabInstanceService labInstanceService,
-            LabSessionService labSessionService) {
+            LabSessionService labSessionService,
+            LabRenewalService labRenewalService) {
 
         this.labInstanceService = labInstanceService;
         this.labSessionService = labSessionService;
+        this.labRenewalService = labRenewalService;
     }
 
     /**
@@ -83,7 +82,6 @@ public class LabInstanceController {
 
             SysUser user = getStudent(session);
 
-            // 校验任务归属和实验类型
             labSessionService.validateTaskForLab(
                     user.getId(),
                     taskId
@@ -115,6 +113,44 @@ public class LabInstanceController {
 
             return ApiResponse.error(
                     "查询靶场实例失败"
+            );
+        }
+    }
+
+    /**
+     * 延长当前学生靶场实例的有效期。
+     *
+     * POST /api/labs/tasks/{taskId}/renew
+     */
+    @PostMapping("/tasks/{taskId}/renew")
+    public ApiResponse<LabSessionVO> renew(
+            @PathVariable Long taskId,
+            HttpSession session) {
+
+        try {
+
+            SysUser user = getStudent(session);
+
+            LabSession labSession =
+                    labRenewalService.renew(
+                            user.getId(),
+                            taskId
+                    );
+
+            return ApiResponse.success(
+                    "靶场续期成功，有效期已延长1小时",
+                    LabSessionVO.fromEntity(labSession)
+            );
+
+        } catch (IllegalArgumentException
+                 | IllegalStateException e) {
+
+            return ApiResponse.error(e.getMessage());
+
+        } catch (Exception e) {
+
+            return ApiResponse.error(
+                    "靶场续期失败，请稍后重试"
             );
         }
     }

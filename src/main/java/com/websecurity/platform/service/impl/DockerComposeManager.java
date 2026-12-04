@@ -1,4 +1,3 @@
-
 package com.websecurity.platform.service.impl;
 
 import com.websecurity.platform.config.DockerLabProperties;
@@ -98,8 +97,7 @@ public class DockerComposeManager {
         int start = properties.getPortStart();
         int end = properties.getPortEnd();
 
-        if (start < 1024 || end > 65535
-                || start > end) {
+        if (start < 1024 || end > 65535 || start > end) {
             throw new IllegalStateException(
                     "Docker端口范围配置不正确"
             );
@@ -126,13 +124,9 @@ public class DockerComposeManager {
 
         validateProjectName(projectName);
 
-        Path composeFile = Paths.get(
-                properties.getComposeFile()
-        ).toAbsolutePath().normalize();
+        Path composeFile = getComposeFile();
 
-        Path normalizedEnvFile = envFile
-                .toAbsolutePath()
-                .normalize();
+        Path normalizedEnvFile = normalizeEnvFile(envFile);
 
         if (!Files.isRegularFile(composeFile)) {
             throw new IllegalStateException(
@@ -172,6 +166,7 @@ public class DockerComposeManager {
 
         if (!"dvwa".equals(serviceName)
                 && !"db".equals(serviceName)) {
+
             throw new IllegalArgumentException(
                     "不支持的容器服务名称"
             );
@@ -237,64 +232,160 @@ public class DockerComposeManager {
     }
 
     /**
-     * 自动过期专用：彻底销毁实例。
+     * 自动过期专用：彻底销毁指定实例。
      *
-     * 删除范围：
-     * 1. 当前 Compose 项目的容器；
-     * 2. 当前 Compose 项目的网络；
-     * 3. 当前 Compose 项目声明的专属数据卷。
+     * 删除当前Compose项目的：
+     * 1. 容器；
+     * 2. 网络；
+     * 3. 项目专属数据卷。
      *
-     * 安全限制：
-     * 1. 只允许 lab_task_数字 格式的项目名称；
-     * 2. 必须位于配置的实例目录中；
-     * 3. 必须存在该实例自己的 .env 文件；
-     * 4. 端口必须处于允许范围。
-     *
-     * 注意：该方法具有破坏性，只能由过期回收流程调用。
+     * 只有通过全部安全校验后才会执行Docker销毁命令。
      */
     public String destroyExpiredInstance(
             String projectName,
             Path envFile,
             int port) {
 
+        // 1. 校验项目名称。
         validateProjectName(projectName);
+
+        // 2. 校验端口。
         validatePort(port);
 
+        // 3. 校验Compose模板。
+        Path composeFile = getComposeFile();
+
+        if (!Files.isRegularFile(composeFile)) {
+            throw new IllegalStateException(
+                    "Docker Compose模板不存在，拒绝销毁实例"
+            );
+        }
+
+        // 4. 校验实例根目录。
         Path instancesRoot = Paths.get(
                 properties.getInstancesDir()
         ).toAbsolutePath().normalize();
 
-        Path instanceDir = instancesRoot.resolve(projectName)
+        // 5. 计算当前实例目录。
+        Path instanceDir = instancesRoot
+                .resolve(projectName)
                 .normalize();
 
-        Path normalizedEnvFile = envFile
-                .toAbsolutePath().normalize();
-
         if (!instanceDir.startsWith(instancesRoot)
-                || !normalizedEnvFile.equals(
-                instanceDir.resolve(".env").normalize())) {
+                || instanceDir.equals(instancesRoot)) {
 
             throw new IllegalArgumentException(
-                    "过期实例目录校验失败，拒绝销毁"
+                    "实例目录校验失败，拒绝销毁"
+            );
+        }
+
+        if (!Files.isDirectory(instanceDir)) {
+            throw new IllegalStateException(
+                    "实例目录不存在，拒绝销毁"
+            );
+        }
+
+        // 6. 校验.env文件路径必须精确匹配当前实例目录。
+        if (envFile == null) {
+            throw new IllegalArgumentException(
+                    "实例环境变量文件不能为空"
+            );
+        }
+
+        Path normalizedEnvFile = envFile
+                .toAbsolutePath()
+                .normalize();
+
+        Path expectedEnvFile = instanceDir
+                .resolve(".env")
+                .normalize();
+
+        if (!normalizedEnvFile.equals(expectedEnvFile)) {
+            throw new IllegalArgumentException(
+                    "环境变量文件路径与实例目录不匹配，拒绝销毁"
             );
         }
 
         if (!Files.isRegularFile(normalizedEnvFile)) {
             throw new IllegalStateException(
-                    "实例环境变量文件不存在，拒绝销毁"
+                    "实例.env文件不存在，拒绝销毁"
             );
         }
 
-        List<String> command = composeCommand(
-                projectName,
-                normalizedEnvFile
-        );
+        // 7. 严格检查.env文件内容。
+        validateEnvFile(normalizedEnvFile, port);
 
+        // 8. 所有校验通过后才构造销毁命令。
+        List<String> command = new ArrayList<>();
+
+        command.add(properties.getDockerExecutable());
+        command.add("compose");
+        command.add("-p");
+        command.add(projectName);
+        command.add("-f");
+        command.add(composeFile.toString());
+        command.add("--env-file");
+        command.add(normalizedEnvFile.toString());
         command.add("down");
         command.add("--remove-orphans");
         command.add("--volumes");
 
+        // 9. 执行销毁。
         return execute(command);
+    }
+
+    /**
+     * 严格校验实例.env文件。
+     *
+     * 只允许存在一条：
+     * DVWA_HOST_PORT=指定端口
+     *
+     * 不允许额外环境变量、重复配置或端口不匹配。
+     */
+    private void validateEnvFile(
+            Path envFile,
+            int expectedPort) {
+
+        try {
+
+            List<String> lines = Files.readAllLines(
+                    envFile,
+                    StandardCharsets.UTF_8
+            );
+
+            List<String> nonEmptyLines = new ArrayList<>();
+
+            for (String line : lines) {
+
+                if (line == null || line.isEmpty()) {
+                    continue;
+                }
+
+                nonEmptyLines.add(line);
+            }
+
+            if (nonEmptyLines.size() != 1) {
+                throw new IllegalArgumentException(
+                        ".env文件内容不符合实例配置格式，拒绝销毁"
+                );
+            }
+
+            String expectedLine =
+                    "DVWA_HOST_PORT=" + expectedPort;
+
+            if (!expectedLine.equals(nonEmptyLines.get(0))) {
+                throw new IllegalArgumentException(
+                        ".env文件端口与数据库记录不一致，拒绝销毁"
+                );
+            }
+
+        } catch (IOException e) {
+
+            throw new IllegalStateException(
+                    "读取实例.env文件失败，拒绝销毁",
+                    e
+            );
+        }
     }
 
     /**
@@ -304,6 +395,7 @@ public class DockerComposeManager {
 
         if (containerId == null
                 || !containerId.matches("[a-fA-F0-9]{12,64}")) {
+
             return false;
         }
 
@@ -323,8 +415,7 @@ public class DockerComposeManager {
     /**
      * 等待Web容器启动。
      */
-    public void waitForWebContainer(
-            String containerId) {
+    public void waitForWebContainer(String containerId) {
 
         Integer timeout = properties.getStartTimeoutSeconds();
 
@@ -342,8 +433,11 @@ public class DockerComposeManager {
             }
 
             try {
+
                 Thread.sleep(2000);
+
             } catch (InterruptedException e) {
+
                 Thread.currentThread().interrupt();
 
                 throw new IllegalStateException(
@@ -367,15 +461,21 @@ public class DockerComposeManager {
 
         validateProjectName(projectName);
 
-        if (envFile == null) {
-            throw new IllegalArgumentException(
-                    "实例环境变量文件不能为空"
+        Path normalizedEnvFile = normalizeEnvFile(envFile);
+
+        Path composeFile = getComposeFile();
+
+        if (!Files.isRegularFile(composeFile)) {
+            throw new IllegalStateException(
+                    "Docker Compose模板不存在"
             );
         }
 
-        Path normalizedEnvFile = envFile
-                .toAbsolutePath()
-                .normalize();
+        if (!Files.isRegularFile(normalizedEnvFile)) {
+            throw new IllegalStateException(
+                    "实例环境变量文件不存在"
+            );
+        }
 
         List<String> command = new ArrayList<>();
 
@@ -384,16 +484,43 @@ public class DockerComposeManager {
         command.add("-p");
         command.add(projectName);
         command.add("-f");
-        command.add(
-                Paths.get(properties.getComposeFile())
-                        .toAbsolutePath()
-                        .normalize()
-                        .toString()
-        );
+        command.add(composeFile.toString());
         command.add("--env-file");
         command.add(normalizedEnvFile.toString());
 
         return command;
+    }
+
+    /**
+     * 获取标准化后的Compose模板路径。
+     */
+    private Path getComposeFile() {
+
+        if (properties.getComposeFile() == null
+                || properties.getComposeFile().isBlank()) {
+
+            throw new IllegalStateException(
+                    "Docker Compose模板路径未配置"
+            );
+        }
+
+        return Paths.get(
+                properties.getComposeFile()
+        ).toAbsolutePath().normalize();
+    }
+
+    /**
+     * 标准化环境变量文件路径。
+     */
+    private Path normalizeEnvFile(Path envFile) {
+
+        if (envFile == null) {
+            throw new IllegalArgumentException(
+                    "实例环境变量文件不能为空"
+            );
+        }
+
+        return envFile.toAbsolutePath().normalize();
     }
 
     /**
@@ -406,6 +533,7 @@ public class DockerComposeManager {
         builder.redirectErrorStream(true);
 
         try {
+
             Process process = builder.start();
 
             StringBuilder output = new StringBuilder();
@@ -419,6 +547,7 @@ public class DockerComposeManager {
                 String line;
 
                 while ((line = reader.readLine()) != null) {
+
                     output.append(line)
                             .append(System.lineSeparator());
                 }
@@ -430,6 +559,7 @@ public class DockerComposeManager {
             );
 
             if (!finished) {
+
                 process.destroyForcibly();
 
                 throw new IllegalStateException(
@@ -440,6 +570,7 @@ public class DockerComposeManager {
             int exitCode = process.exitValue();
 
             if (exitCode != 0) {
+
                 throw new IllegalStateException(
                         "Docker命令执行失败，退出码："
                                 + exitCode
@@ -451,6 +582,7 @@ public class DockerComposeManager {
             return output.toString();
 
         } catch (IOException e) {
+
             throw new IllegalStateException(
                     "无法执行Docker命令，请检查Docker Desktop是否运行："
                             + e.getMessage(),
@@ -458,6 +590,7 @@ public class DockerComposeManager {
             );
 
         } catch (InterruptedException e) {
+
             Thread.currentThread().interrupt();
 
             throw new IllegalStateException(
@@ -474,6 +607,7 @@ public class DockerComposeManager {
 
         if (projectName == null
                 || !projectName.matches("lab_task_[0-9]+")) {
+
             throw new IllegalArgumentException(
                     "Docker项目名称不合法"
             );
@@ -485,8 +619,14 @@ public class DockerComposeManager {
      */
     private void validatePort(int port) {
 
-        if (port < properties.getPortStart()
-                || port > properties.getPortEnd()) {
+        Integer start = properties.getPortStart();
+        Integer end = properties.getPortEnd();
+
+        if (start == null
+                || end == null
+                || port < start
+                || port > end) {
+
             throw new IllegalArgumentException(
                     "端口超出允许范围"
             );
@@ -501,6 +641,7 @@ public class DockerComposeManager {
         HttpURLConnection connection = null;
 
         try {
+
             connection = (HttpURLConnection)
                     new URL(url).openConnection();
 
@@ -514,9 +655,11 @@ public class DockerComposeManager {
             return responseCode >= 200 && responseCode < 400;
 
         } catch (Exception e) {
+
             return false;
 
         } finally {
+
             if (connection != null) {
                 connection.disconnect();
             }
@@ -544,8 +687,11 @@ public class DockerComposeManager {
             }
 
             try {
+
                 Thread.sleep(2000);
+
             } catch (InterruptedException e) {
+
                 Thread.currentThread().interrupt();
 
                 throw new IllegalStateException(

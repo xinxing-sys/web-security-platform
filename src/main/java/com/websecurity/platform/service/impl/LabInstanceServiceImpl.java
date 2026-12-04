@@ -1,7 +1,7 @@
-
 package com.websecurity.platform.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.websecurity.platform.config.DockerLabProperties;
 import com.websecurity.platform.entity.LabSession;
 import com.websecurity.platform.mapper.LabSessionMapper;
 import com.websecurity.platform.service.LabInstanceService;
@@ -21,19 +21,21 @@ public class LabInstanceServiceImpl implements LabInstanceService {
     private final LabSessionMapper labSessionMapper;
     private final LabSessionService labSessionService;
     private final DockerComposeManager dockerComposeManager;
-
     private final LabPortAllocator labPortAllocator;
+    private final DockerLabProperties dockerLabProperties;
 
     public LabInstanceServiceImpl(
             LabSessionMapper labSessionMapper,
             LabSessionService labSessionService,
             DockerComposeManager dockerComposeManager,
-            LabPortAllocator labPortAllocator) {
+            LabPortAllocator labPortAllocator,
+            DockerLabProperties dockerLabProperties) {
 
         this.labSessionMapper = labSessionMapper;
         this.labSessionService = labSessionService;
         this.dockerComposeManager = dockerComposeManager;
         this.labPortAllocator = labPortAllocator;
+        this.dockerLabProperties = dockerLabProperties;
     }
 
     /**
@@ -46,13 +48,10 @@ public class LabInstanceServiceImpl implements LabInstanceService {
             Long userId,
             Long taskId) {
 
-        // 1. 验证任务归属、任务状态和实验类型
         labSessionService.validateTaskForLab(userId, taskId);
 
-        // 2. 根据任务ID生成固定的Docker项目名称
         String projectName = "lab_task_" + taskId;
 
-        // 3. 查询当前任务是否已经存在实例记录
         LabSession session = labSessionMapper.selectOne(
                 new LambdaQueryWrapper<LabSession>()
                         .eq(LabSession::getTaskId, taskId)
@@ -60,9 +59,11 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                         .last("LIMIT 1")
         );
 
-        // 4. 已有运行中的实例，先检查容器是否真实运行
+        // 已有实例仍在有效期内且容器正常运行，直接复用。
         if (session != null
-                && STATUS_RUNNING.equals(session.getStatus())) {
+                && STATUS_RUNNING.equals(session.getStatus())
+                && session.getExpiresAt() != null
+                && session.getExpiresAt().isAfter(LocalDateTime.now())) {
 
             boolean webRunning =
                     dockerComposeManager.isContainerRunning(
@@ -79,7 +80,7 @@ public class LabInstanceServiceImpl implements LabInstanceService {
             }
         }
 
-// 5. 分配或复用端口
+        // 分配或复用端口。
         int port;
 
         if (session != null
@@ -89,16 +90,14 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                 taskId
         )) {
 
-            // 当前任务继续使用自己的原端口
             port = session.getHostPort();
 
         } else {
 
-            // 为当前任务分配一个没有被其他任务占用的新端口
             port = labPortAllocator.allocate(taskId);
         }
 
-        // 6. 创建或更新实例数据库记录
+        // 创建或更新实例记录。
         if (session == null) {
 
             session = new LabSession();
@@ -126,19 +125,19 @@ public class LabInstanceServiceImpl implements LabInstanceService {
 
         try {
 
-            // 7. 为当前任务生成独立环境变量文件
+            // 创建独立实例配置。
             envFile = dockerComposeManager.prepareInstance(
                     projectName,
                     port
             );
 
-            // 8. 启动Docker Compose项目
+            // 启动Docker Compose项目。
             dockerComposeManager.start(
                     projectName,
                     envFile
             );
 
-            // 9. 获取Web容器ID和数据库容器ID
+            // 获取容器ID。
             String webContainerId =
                     dockerComposeManager.getContainerId(
                             projectName,
@@ -161,26 +160,38 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                 );
             }
 
-            // 10. 等待Web容器启动
+            // 等待Web容器启动。
             dockerComposeManager.waitForWebContainer(
                     webContainerId
             );
 
-            // 11. 检查数据库容器是否运行
+            // 检查数据库容器。
             if (!dockerComposeManager.isContainerRunning(
                     dbContainerId
             )) {
+
                 throw new IllegalStateException(
                         "DVWA数据库容器未正常运行"
                 );
             }
 
-            // 12. 等待DVWA网页可以正常响应
+            // 等待DVWA网页响应。
             dockerComposeManager.waitForHttp(
                     "http://127.0.0.1:" + port + "/setup.php"
             );
 
-            // 12. 更新实例运行状态
+            // 更新运行状态和有效期。
+            LocalDateTime now = LocalDateTime.now();
+
+            Integer lifetime =
+                    dockerLabProperties.getInitialLifetimeMinutes();
+
+            if (lifetime == null || lifetime <= 0) {
+                throw new IllegalStateException(
+                        "靶场初始有效时间配置不正确"
+                );
+            }
+
             session.setWebContainerId(webContainerId);
             session.setDbContainerId(dbContainerId);
             session.setHostPort(port);
@@ -188,7 +199,8 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                     "http://localhost:" + port
             );
             session.setStatus(STATUS_RUNNING);
-            session.setStartedAt(LocalDateTime.now());
+            session.setStartedAt(now);
+            session.setExpiresAt(now.plusMinutes(lifetime));
             session.setStoppedAt(null);
             session.setLastError(null);
 
@@ -196,12 +208,11 @@ public class LabInstanceServiceImpl implements LabInstanceService {
 
             return session;
 
-
         } catch (Exception e) {
 
-            // 13. 启动失败，尝试清理容器和网络
             String errorMessage = e.getMessage();
 
+            // 启动失败时尝试停止本次实例。
             if (envFile != null) {
                 try {
                     dockerComposeManager.stop(
@@ -215,7 +226,6 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                 }
             }
 
-            // 14. 记录失败状态
             session.setStatus(STATUS_FAILED);
             session.setLastError(errorMessage);
 
@@ -226,6 +236,5 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                     e
             );
         }
-
     }
 }
