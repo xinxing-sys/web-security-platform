@@ -27,19 +27,22 @@ public class LabInstanceServiceImpl implements LabInstanceService {
     private final DockerComposeManager dockerComposeManager;
     private final LabPortAllocator labPortAllocator;
     private final DockerLabProperties dockerLabProperties;
+    private final DvwaInitializer dvwaInitializer;
 
     public LabInstanceServiceImpl(
             LabSessionMapper labSessionMapper,
             LabSessionService labSessionService,
             DockerComposeManager dockerComposeManager,
             LabPortAllocator labPortAllocator,
-            DockerLabProperties dockerLabProperties) {
+            DockerLabProperties dockerLabProperties,
+            DvwaInitializer dvwaInitializer) {
 
         this.labSessionMapper = labSessionMapper;
         this.labSessionService = labSessionService;
         this.dockerComposeManager = dockerComposeManager;
         this.labPortAllocator = labPortAllocator;
         this.dockerLabProperties = dockerLabProperties;
+        this.dvwaInitializer = dvwaInitializer;
     }
 
     /**
@@ -184,6 +187,10 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                     "http://127.0.0.1:" + port + "/setup.php"
             );
 
+            // 自动初始化DVWA数据库。
+            // 只有初始化验证通过后，才允许将实例标记为RUNNING。
+            dvwaInitializer.initialize(port);
+
             // 更新运行状态和有效期。
             LocalDateTime now = LocalDateTime.now();
 
@@ -217,6 +224,7 @@ public class LabInstanceServiceImpl implements LabInstanceService {
             String errorMessage = e.getMessage();
 
             // 启动失败时尝试停止本次实例。
+            // 这里只停止容器，不删除数据卷。
             if (envFile != null) {
                 try {
                     dockerComposeManager.stop(
@@ -319,7 +327,7 @@ public class LabInstanceServiceImpl implements LabInstanceService {
         Path envFile = instanceDir.resolve(".env");
 
         // DockerComposeManager内部还会再次校验项目名、目录、
-        // .env内容、端口范围，全部通过后才执行 down --volumes。
+        // .env内容、端口范围，全部通过后才执行down --volumes。
         dockerComposeManager.destroyExpiredInstance(
                 expectedProjectName,
                 envFile,

@@ -18,6 +18,12 @@ let labExpiresAtTimestamp = null;
 let labStartedAtTimestamp = null;
 
 /**
+ * 防止重复操作
+ */
+let labDestroying = false;
+let labRenewing = false;
+
+/**
  * HTML 转义
  */
 function escapeHtml(value) {
@@ -257,12 +263,22 @@ async function loadExistingLabSession() {
         ) {
             setLabLink(currentLabSession.accessUrl);
             renderLabLifecycle(currentLabSession);
+
+        } else if (
+            currentLabSession &&
+            currentLabSession.status === "EXPIRED"
+        ) {
+            setLabLink(null);
+            renderDestroyedLifecycle();
+
         } else {
+            setLabLink(null);
             hideLabLifecycle();
         }
 
     } catch (error) {
         currentLabSession = null;
+        setLabLink(null);
         hideLabLifecycle();
 
         console.info(
@@ -284,6 +300,9 @@ function hideLabLifecycle() {
 
     labExpiresAtTimestamp = null;
     labStartedAtTimestamp = null;
+
+    document.getElementById("renewLabButton").hidden = false;
+    document.getElementById("destroyLabButton").hidden = false;
 }
 
 /**
@@ -294,7 +313,12 @@ function parseLabDate(value) {
         return null;
     }
 
-    const timestamp = new Date(value).getTime();
+    // 兼容 LocalDateTime 的常见返回格式
+    const normalizedValue = String(value).includes(" ")
+        ? String(value).replace(" ", "T")
+        : value;
+
+    const timestamp = new Date(normalizedValue).getTime();
 
     return Number.isNaN(timestamp) ? null : timestamp;
 }
@@ -413,7 +437,6 @@ function updateLabCountdown() {
         message.className = "lifecycle-message";
     }
 
-    // 根据开始时间计算4小时总时长上限
     const maximumLifetime = labStartedAtTimestamp
         ? labStartedAtTimestamp + 4 * 60 * 60 * 1000
         : null;
@@ -468,6 +491,9 @@ function renderLabLifecycle(session) {
     document.getElementById("labExpiresAt").textContent =
         formatLabDate(expiresAt);
 
+    document.getElementById("renewLabButton").hidden = false;
+    document.getElementById("destroyLabButton").hidden = false;
+
     card.classList.add("visible");
 
     stopLabCountdown();
@@ -478,6 +504,51 @@ function renderLabLifecycle(session) {
         updateLabCountdown,
         1000
     );
+}
+
+/**
+ * 渲染已销毁状态
+ */
+function renderDestroyedLifecycle() {
+    const card = document.getElementById("labLifecycleCard");
+
+    stopLabCountdown();
+
+    labExpiresAtTimestamp = null;
+    labStartedAtTimestamp = null;
+
+    card.classList.remove("warning");
+    card.classList.add("visible", "expired");
+
+    document.getElementById("lifecycleStatus").textContent =
+        "环境已销毁";
+
+    document.getElementById("lifecycleStatus")
+        .className = "lifecycle-status expired";
+
+    document.getElementById("labCountdown").textContent =
+        "已销毁";
+
+    document.getElementById("labCountdown")
+        .className = "countdown expired";
+
+    document.getElementById("labExpiresAt").textContent =
+        "--";
+
+    document.getElementById("lifecycleMessage").textContent =
+        "当前实验靶场已经销毁，容器、网络和专属数据卷已删除。你可以重新启动实验，系统会创建一个全新的DVWA环境。";
+
+    document.getElementById("lifecycleMessage")
+        .className = "lifecycle-message error";
+
+    document.getElementById("renewLabButton").hidden = true;
+    document.getElementById("destroyLabButton").hidden = true;
+
+    document.getElementById("renewHint").textContent =
+        "当前实例已销毁，无法续期。";
+
+    document.getElementById("destroyHint").textContent =
+        "重新启动实验即可创建新环境。";
 }
 
 /**
@@ -507,10 +578,11 @@ async function renewDvwaLab() {
 
     const button = document.getElementById("renewLabButton");
 
-    if (button.disabled) {
+    if (button.disabled || labRenewing || labDestroying) {
         return;
     }
 
+    labRenewing = true;
     button.disabled = true;
     button.textContent = "正在续期...";
 
@@ -541,14 +613,111 @@ async function renewDvwaLab() {
 
         showMessage(error.message || "靶场续期失败，请稍后重试。", true);
 
-        // 重新查询服务端实例状态，避免页面显示旧时间
         await loadExistingLabSession();
 
     } finally {
+        labRenewing = false;
         button.textContent = "续期 1 小时";
 
-        // 根据最新状态重新计算按钮是否可用
-        updateLabCountdown();
+        if (labExpiresAtTimestamp) {
+            updateLabCountdown();
+        }
+    }
+}
+
+/**
+ * 手动销毁DVWA靶场
+ */
+async function destroyDvwaLab() {
+    if (!currentTask || !currentTask.id) {
+        showMessage("无法获取当前实验任务，请刷新页面后重试。", true);
+        return;
+    }
+
+    if (
+        !currentLabSession ||
+        currentLabSession.status !== "RUNNING"
+    ) {
+        showMessage("当前没有可以销毁的运行中靶场实例。", true);
+        return;
+    }
+
+    if (labDestroying || labRenewing) {
+        return;
+    }
+
+    const confirmed = window.confirm(
+        "确定要销毁当前实验环境吗？\n\n" +
+        "销毁操作将删除：\n" +
+        "1. 当前任务对应的DVWA容器；\n" +
+        "2. 当前实例专属Docker网络；\n" +
+        "3. 当前实例专属数据库数据卷。\n\n" +
+        "销毁后实验环境中的数据无法恢复。\n" +
+        "其他任务和其他学生的实验环境不会受到影响。\n\n" +
+        "是否继续？"
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    const button = document.getElementById("destroyLabButton");
+    const renewButton = document.getElementById("renewLabButton");
+
+    labDestroying = true;
+
+    button.disabled = true;
+    renewButton.disabled = true;
+
+    button.textContent = "正在销毁环境...";
+
+    try {
+        const destroyedSession = await apiRequest(
+            `/api/labs/tasks/${encodeURIComponent(currentTask.id)}/destroy`,
+            {
+                method: "POST"
+            }
+        );
+
+        if (
+            !destroyedSession ||
+            destroyedSession.status !== "EXPIRED"
+        ) {
+            throw new Error(
+                "销毁接口返回的数据异常，请刷新页面重新查询实例状态。"
+            );
+        }
+
+        currentLabSession = destroyedSession;
+
+        setLabLink(null);
+
+        renderDestroyedLifecycle();
+
+        showMessage(
+            "靶场环境已经成功销毁，容器、网络和专属数据卷已删除。你可以重新启动实验。"
+        );
+
+    } catch (error) {
+        console.error("手动销毁靶场失败：", error);
+
+        showMessage(
+            error.message || "靶场销毁失败，请检查Docker服务后重试。",
+            true
+        );
+
+        // 失败后重新查询服务端状态，不擅自显示销毁成功
+        await loadExistingLabSession();
+
+    } finally {
+        labDestroying = false;
+
+        button.disabled = false;
+        button.textContent = "手动销毁环境";
+
+        if (labExpiresAtTimestamp) {
+            updateLabCountdown();
+        }
     }
 }
 
@@ -697,6 +866,12 @@ document.getElementById("claimButton")
  */
 document.getElementById("renewLabButton")
     .addEventListener("click", renewDvwaLab);
+
+/**
+ * 手动销毁按钮事件
+ */
+document.getElementById("destroyLabButton")
+    .addEventListener("click", destroyDvwaLab);
 
 /**
  * 页面初始化

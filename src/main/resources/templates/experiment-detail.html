@@ -135,30 +135,54 @@
             margin-top: 18px;
         }
 
-        .renew-button {
+        .renew-button,
+        .destroy-button {
             min-height: 43px;
             padding: 0 20px;
             border: none;
             border-radius: 8px;
-            background: #2563eb;
             color: white;
             font-size: 13px;
             font-weight: 600;
             cursor: pointer;
         }
 
+        .renew-button {
+            background: #2563eb;
+        }
+
         .renew-button:hover:not(:disabled) {
             background: #1d4ed8;
         }
 
-        .renew-button:disabled {
+        .destroy-button {
+            background: #dc2626;
+        }
+
+        .destroy-button:hover:not(:disabled) {
+            background: #b91c1c;
+        }
+
+        .renew-button:disabled,
+        .destroy-button:disabled {
             background: #94a3b8;
             cursor: not-allowed;
         }
 
-        .renew-hint {
+        .renew-hint,
+        .destroy-hint {
             color: #64748b;
             font-size: 12px;
+        }
+
+        .destroy-warning {
+            margin-top: 14px;
+            padding: 12px 15px;
+            border-radius: 8px;
+            background: #fff1f2;
+            color: #be123c;
+            font-size: 12px;
+            line-height: 1.8;
         }
 
         @media (max-width: 650px) {
@@ -174,7 +198,8 @@
                 font-size: 22px;
             }
 
-            .renew-button {
+            .renew-button,
+            .destroy-button {
                 width: 100%;
             }
         }
@@ -303,10 +328,26 @@
                     续期 1 小时
                 </button>
 
+                <button
+                        id="destroyLabButton"
+                        class="destroy-button"
+                        type="button">
+                    手动销毁环境
+                </button>
+
                 <span id="renewHint" class="renew-hint">
                     每次续期 1 小时，累计最长使用时间为 4 小时。
                 </span>
 
+                <span id="destroyHint" class="destroy-hint">
+                    销毁后需要重新启动才能使用。
+                </span>
+
+            </div>
+
+            <div class="destroy-warning">
+                注意：手动销毁将删除当前靶场容器、网络和专属数据库数据卷。
+                销毁后实验环境中的数据无法恢复，请确认实验数据已经保存。
             </div>
 
         </section>
