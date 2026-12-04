@@ -28,7 +28,10 @@ public class LabPortAllocator {
     }
 
     /**
-     * 判断端口是否已经分配给其他实验任务。
+     * 判断端口是否已经分配给其他任务。
+     *
+     * EXPIRED 状态表示实例已经成功销毁，可以释放端口。
+     * 其他状态暂时都视为占用，避免误分配。
      */
     public boolean isReservedByOtherTask(
             int port,
@@ -38,6 +41,7 @@ public class LabPortAllocator {
                 new LambdaQueryWrapper<LabSession>()
                         .eq(LabSession::getHostPort, port)
                         .ne(LabSession::getTaskId, taskId)
+                        .ne(LabSession::getStatus, "EXPIRED")
         );
 
         return count != null && count > 0;
@@ -83,12 +87,12 @@ public class LabPortAllocator {
 
         for (int port = portStart; port <= portEnd; port++) {
 
-            // 检查操作系统端口
+            // 检查操作系统端口是否可用
             if (!dockerComposeManager.isPortAvailable(port)) {
                 continue;
             }
 
-            // 检查数据库中是否已分配给其他任务
+            // 检查数据库中是否被其他未过期任务占用
             if (isReservedByOtherTask(port, taskId)) {
                 continue;
             }

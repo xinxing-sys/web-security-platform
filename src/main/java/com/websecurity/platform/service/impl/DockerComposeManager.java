@@ -7,8 +7,10 @@ import org.springframework.stereotype.Component;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,10 +18,6 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
-import java.net.HttpURLConnection;
-import java.net.URL;
-
 
 @Component
 public class DockerComposeManager {
@@ -74,9 +72,6 @@ public class DockerComposeManager {
 
     /**
      * 检查端口是否可用。
-     *
-     * 注意：此检查不能完全消除并发抢占，
-     * 后续启动失败时仍需要处理端口冲突。
      */
     public boolean isPortAvailable(int port) {
 
@@ -203,12 +198,6 @@ public class DockerComposeManager {
     }
 
     /**
-     * 停止指定Docker Compose项目。
-     *
-     * 不使用 -v，避免删除数据库卷。
-     */
-
-    /**
      * 停止指定Docker Compose项目中的容器。
      *
      * 保留容器、网络和数据库数据卷。
@@ -228,7 +217,7 @@ public class DockerComposeManager {
     }
 
     /**
-     * 回收指定Docker Compose项目的容器和网络。
+     * 手动回收容器和网络。
      *
      * 不使用 -v，保留数据库数据卷。
      */
@@ -247,6 +236,66 @@ public class DockerComposeManager {
         return execute(command);
     }
 
+    /**
+     * 自动过期专用：彻底销毁实例。
+     *
+     * 删除范围：
+     * 1. 当前 Compose 项目的容器；
+     * 2. 当前 Compose 项目的网络；
+     * 3. 当前 Compose 项目声明的专属数据卷。
+     *
+     * 安全限制：
+     * 1. 只允许 lab_task_数字 格式的项目名称；
+     * 2. 必须位于配置的实例目录中；
+     * 3. 必须存在该实例自己的 .env 文件；
+     * 4. 端口必须处于允许范围。
+     *
+     * 注意：该方法具有破坏性，只能由过期回收流程调用。
+     */
+    public String destroyExpiredInstance(
+            String projectName,
+            Path envFile,
+            int port) {
+
+        validateProjectName(projectName);
+        validatePort(port);
+
+        Path instancesRoot = Paths.get(
+                properties.getInstancesDir()
+        ).toAbsolutePath().normalize();
+
+        Path instanceDir = instancesRoot.resolve(projectName)
+                .normalize();
+
+        Path normalizedEnvFile = envFile
+                .toAbsolutePath().normalize();
+
+        if (!instanceDir.startsWith(instancesRoot)
+                || !normalizedEnvFile.equals(
+                instanceDir.resolve(".env").normalize())) {
+
+            throw new IllegalArgumentException(
+                    "过期实例目录校验失败，拒绝销毁"
+            );
+        }
+
+        if (!Files.isRegularFile(normalizedEnvFile)) {
+            throw new IllegalStateException(
+                    "实例环境变量文件不存在，拒绝销毁"
+            );
+        }
+
+        List<String> command = composeCommand(
+                projectName,
+                normalizedEnvFile
+        );
+
+        command.add("down");
+        command.add("--remove-orphans");
+        command.add("--volumes");
+
+        return execute(command);
+    }
 
     /**
      * 检查容器是否处于运行状态。
@@ -277,9 +326,9 @@ public class DockerComposeManager {
     public void waitForWebContainer(
             String containerId) {
 
-        int timeout = properties.getStartTimeoutSeconds();
+        Integer timeout = properties.getStartTimeoutSeconds();
 
-        if (timeout < 1) {
+        if (timeout == null || timeout < 1) {
             timeout = 180;
         }
 
@@ -318,6 +367,16 @@ public class DockerComposeManager {
 
         validateProjectName(projectName);
 
+        if (envFile == null) {
+            throw new IllegalArgumentException(
+                    "实例环境变量文件不能为空"
+            );
+        }
+
+        Path normalizedEnvFile = envFile
+                .toAbsolutePath()
+                .normalize();
+
         List<String> command = new ArrayList<>();
 
         command.add(properties.getDockerExecutable());
@@ -332,11 +391,7 @@ public class DockerComposeManager {
                         .toString()
         );
         command.add("--env-file");
-        command.add(
-                envFile.toAbsolutePath()
-                        .normalize()
-                        .toString()
-        );
+        command.add(normalizedEnvFile.toString());
 
         return command;
     }
@@ -412,6 +467,9 @@ public class DockerComposeManager {
         }
     }
 
+    /**
+     * 校验Docker项目名称。
+     */
     private void validateProjectName(String projectName) {
 
         if (projectName == null
@@ -422,6 +480,9 @@ public class DockerComposeManager {
         }
     }
 
+    /**
+     * 校验端口范围。
+     */
     private void validatePort(int port) {
 
         if (port < properties.getPortStart()
@@ -432,13 +493,8 @@ public class DockerComposeManager {
         }
     }
 
-
-
     /**
      * 检查DVWA网页是否可以正常响应。
-     *
-     * 这里只检查HTTP可访问性，不代表数据库已经初始化，
-     * 也不代表DVWA登录认证已经完成。
      */
     public boolean isHttpReachable(String url) {
 
@@ -472,9 +528,9 @@ public class DockerComposeManager {
      */
     public void waitForHttp(String url) {
 
-        int timeout = properties.getStartTimeoutSeconds();
+        Integer timeout = properties.getStartTimeoutSeconds();
 
-        if (timeout < 1) {
+        if (timeout == null || timeout < 1) {
             timeout = 180;
         }
 
@@ -503,7 +559,4 @@ public class DockerComposeManager {
                 "DVWA网页启动超时，HTTP服务未能正常响应"
         );
     }
-
-
-
 }
