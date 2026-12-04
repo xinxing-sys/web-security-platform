@@ -19,14 +19,9 @@ import java.util.regex.Pattern;
 /**
  * DVWA自动初始化组件。
  *
- * 使用同一个HTTP会话完成：
- * 1. 访问setup.php；
- * 2. 获取CSRF Token；
- * 3. 提交数据库初始化请求；
- * 4. 验证数据库初始化结果。
- *
- * 注意：setup.php会重建DVWA专属数据库，
- * 只能用于新建的独立靶场实例。
+ * 先检查数据库是否已经初始化。
+ * 已初始化时直接跳过，避免重启实例时重置实验数据。
+ * 未初始化时才执行setup.php数据库初始化流程。
  */
 @Component
 public class DvwaInitializer {
@@ -71,12 +66,25 @@ public class DvwaInitializer {
 
         try {
 
-            // 第一步：访问setup.php，建立PHP Session并获取Token。
+            // 第一步：先检查是否已经初始化。
+            HttpResponse<String> firstLoginPage =
+                    sendGet(client, baseUrl + "/login.php");
+
+            if (firstLoginPage.statusCode() != 200) {
+                throw new IllegalStateException(
+                        "无法访问DVWA登录页面，HTTP状态码："
+                                + firstLoginPage.statusCode()
+                );
+            }
+
+            if (isDatabaseInitialized(firstLoginPage.body())) {
+                // 已经初始化，绝不再次提交Create / Reset Database。
+                return;
+            }
+
+            // 第二步：未初始化时才访问setup.php。
             HttpResponse<String> setupPage =
-                    sendGet(
-                            client,
-                            baseUrl + "/setup.php"
-                    );
+                    sendGet(client, baseUrl + "/setup.php");
 
             if (setupPage.statusCode() < 200
                     || setupPage.statusCode() >= 400) {
@@ -87,9 +95,7 @@ public class DvwaInitializer {
                 );
             }
 
-            String token = extractToken(
-                    setupPage.body()
-            );
+            String token = extractToken(setupPage.body());
 
             if (token == null || token.isBlank()) {
                 throw new IllegalStateException(
@@ -97,7 +103,7 @@ public class DvwaInitializer {
                 );
             }
 
-            // 第二步：使用同一个Cookie和Token提交初始化请求。
+            // 第三步：使用同一个Cookie和Token提交初始化请求。
             String formData =
                     "create_db="
                             + encode("Create / Reset Database")
@@ -141,31 +147,13 @@ public class DvwaInitializer {
                 );
             }
 
-            // 第三步：访问登录页面，验证users表已经初始化。
-            HttpResponse<String> loginPage =
-                    sendGet(
-                            client,
-                            baseUrl + "/login.php"
-                    );
+            // 第四步：重新检查登录页面。
+            HttpResponse<String> finalLoginPage =
+                    sendGet(client, baseUrl + "/login.php");
 
-            if (loginPage.statusCode() != 200) {
-                throw new IllegalStateException(
-                        "DVWA初始化后登录页面无法正常访问，HTTP状态码："
-                                + loginPage.statusCode()
-                );
-            }
+            if (finalLoginPage.statusCode() != 200
+                    || !isDatabaseInitialized(finalLoginPage.body())) {
 
-            String loginHtml = loginPage.body();
-
-            boolean loginFormExists =
-                    loginHtml.contains("name=\"username\"")
-                            || loginHtml.contains("name='username'");
-
-            boolean databaseNotInitialized =
-                    loginHtml.contains("First time using DVWA")
-                            || loginHtml.contains("Need to run 'setup.php'");
-
-            if (!loginFormExists || databaseNotInitialized) {
                 throw new IllegalStateException(
                         "DVWA数据库初始化验证失败，请检查实例日志"
                 );
@@ -187,6 +175,26 @@ public class DvwaInitializer {
                     e
             );
         }
+    }
+
+    /**
+     * 判断DVWA数据库是否已经初始化。
+     */
+    private boolean isDatabaseInitialized(String html) {
+
+        if (html == null || html.isBlank()) {
+            return false;
+        }
+
+        boolean loginFormExists =
+                html.contains("name=\"username\"")
+                        || html.contains("name='username'");
+
+        boolean databaseNotInitialized =
+                html.contains("First time using DVWA")
+                        || html.contains("Need to run 'setup.php'");
+
+        return loginFormExists && !databaseNotInitialized;
     }
 
     /**
