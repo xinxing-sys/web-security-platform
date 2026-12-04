@@ -1,8 +1,13 @@
 
 package com.websecurity.platform.controller;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.websecurity.platform.entity.Experiment;
+import com.websecurity.platform.entity.ExperimentTask;
 import com.websecurity.platform.entity.LabSession;
 import com.websecurity.platform.entity.SysUser;
+import com.websecurity.platform.mapper.ExperimentMapper;
+import com.websecurity.platform.mapper.ExperimentTaskMapper;
 import com.websecurity.platform.service.LabSessionService;
 import com.websecurity.platform.service.impl.DvwaSessionManager;
 import com.websecurity.platform.service.impl.DvwaSessionManager.DvwaSession;
@@ -20,35 +25,67 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Enumeration;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/student/lab")
 public class DvwaProxyController {
 
-    private static final Set<String> ALLOWED_METHODS = Set.of(
-            "GET", "POST", "HEAD"
-    );
+    private static final int MIN_PORT = 4292;
+    private static final int MAX_PORT = 4399;
 
-    private static final Set<String> FORWARDED_REQUEST_HEADERS = Set.of(
-            "accept",
-            "accept-language",
-            "content-type",
-            "user-agent",
-            "referer",
-            "origin"
-    );
+    private static final Set<String> ALLOWED_METHODS =
+            Set.of("GET", "POST", "HEAD");
+
+    private static final Set<String> FORWARDED_REQUEST_HEADERS =
+            Set.of(
+                    "accept",
+                    "accept-language",
+                    "content-type",
+                    "user-agent"
+            );
+
+    private static final Set<String> BLOCKED_PATHS =
+            Set.of(
+                    "login.php",
+                    "setup.php",
+                    "security.php",
+                    "phpinfo.php"
+            );
+
+    private static final Pattern HTML_URL_PATTERN =
+            Pattern.compile(
+                    "(?i)(href|src|action|data-src)\\s*=\\s*(['\"])(.*?)\\2"
+            );
+
+    private static final Pattern CSS_URL_PATTERN =
+            Pattern.compile(
+                    "(?i)url\\(\\s*(['\"]?)(.*?)\\1\\s*\\)"
+            );
 
     private final LabSessionService labSessionService;
     private final DvwaSessionManager dvwaSessionManager;
+    private final ExperimentTaskMapper taskMapper;
+    private final ExperimentMapper experimentMapper;
 
     public DvwaProxyController(
             LabSessionService labSessionService,
-            DvwaSessionManager dvwaSessionManager) {
+            DvwaSessionManager dvwaSessionManager,
+            ExperimentTaskMapper taskMapper,
+            ExperimentMapper experimentMapper) {
+
         this.labSessionService = labSessionService;
         this.dvwaSessionManager = dvwaSessionManager;
+        this.taskMapper = taskMapper;
+        this.experimentMapper = experimentMapper;
     }
 
     @RequestMapping("/{taskId}")
@@ -56,7 +93,13 @@ public class DvwaProxyController {
             @PathVariable Long taskId,
             HttpServletRequest request,
             HttpSession httpSession) {
-        return proxy(taskId, "", request, httpSession);
+
+        return proxy(
+                taskId,
+                "",
+                request,
+                httpSession
+        );
     }
 
     @RequestMapping("/{taskId}/**")
@@ -66,18 +109,31 @@ public class DvwaProxyController {
             HttpSession httpSession) {
 
         String requestUri = request.getRequestURI();
+
         String prefix = request.getContextPath()
                 + "/student/lab/" + taskId;
 
+        if (!requestUri.startsWith(prefix)) {
+            return textResponse(
+                    HttpStatus.BAD_REQUEST,
+                    "请求路径不正确。"
+            );
+        }
+
         String relativePath = requestUri.substring(
-                Math.min(prefix.length(), requestUri.length())
+                prefix.length()
         );
 
         while (relativePath.startsWith("/")) {
             relativePath = relativePath.substring(1);
         }
 
-        return proxy(taskId, relativePath, request, httpSession);
+        return proxy(
+                taskId,
+                relativePath,
+                request,
+                httpSession
+        );
     }
 
     private ResponseEntity<byte[]> proxy(
@@ -90,9 +146,14 @@ public class DvwaProxyController {
             SysUser user = getStudent(httpSession);
 
             LabSession labSession =
-                    labSessionService.getMySession(user.getId(), taskId);
+                    labSessionService.getMySession(
+                            user.getId(),
+                            taskId
+                    );
 
             validateLabSession(labSession);
+
+            validateXssExperiment(user.getId(), taskId);
 
             DvwaSession dvwaSession =
                     dvwaSessionManager.getSession(taskId);
@@ -100,7 +161,7 @@ public class DvwaProxyController {
             if (dvwaSession == null) {
                 return textResponse(
                         HttpStatus.SERVICE_UNAVAILABLE,
-                        "靶场登录会话不存在，请返回实验详情页重新启动靶场。"
+                        "DVWA登录会话不存在，请返回实验详情页重新启动靶场。"
                 );
             }
 
@@ -108,13 +169,15 @@ public class DvwaProxyController {
 
             if (labSession.getHostPort() == null
                     || labSession.getHostPort() != port) {
+
                 return textResponse(
                         HttpStatus.FORBIDDEN,
                         "靶场实例与登录会话不匹配。"
                 );
             }
 
-            String method = request.getMethod().toUpperCase();
+            String method = request.getMethod()
+                    .toUpperCase(Locale.ROOT);
 
             if (!ALLOWED_METHODS.contains(method)) {
                 return textResponse(
@@ -123,19 +186,30 @@ public class DvwaProxyController {
                 );
             }
 
-            String normalizedPath = normalizePath(relativePath);
+            String normalizedPath =
+                    normalizePath(relativePath);
+
+            if (normalizedPath.isBlank()) {
+                return ResponseEntity.status(HttpStatus.FOUND)
+                        .header(
+                                HttpHeaders.LOCATION,
+                                "/student/lab/" + taskId
+                                        + "/vulnerabilities/xss_r/"
+                        )
+                        .build();
+            }
 
             if (!isAllowedPath(normalizedPath)) {
                 return textResponse(
                         HttpStatus.FORBIDDEN,
-                        "当前路径不允许通过实验代理访问。"
+                        "当前实验不允许访问该DVWA路径。"
                 );
             }
 
-            String query = request.getQueryString();
-
             String target = dvwaSession.getBaseUrl()
                     + "/" + normalizedPath;
+
+            String query = request.getQueryString();
 
             if (query != null && !query.isBlank()) {
                 target += "?" + query;
@@ -144,29 +218,36 @@ public class DvwaProxyController {
             HttpRequest.Builder builder =
                     HttpRequest.newBuilder()
                             .uri(URI.create(target))
-                            .timeout(java.time.Duration.ofSeconds(60));
+                            .timeout(Duration.ofSeconds(60));
 
             Enumeration<String> headerNames =
                     request.getHeaderNames();
 
             while (headerNames.hasMoreElements()) {
                 String name = headerNames.nextElement();
-                String lowerName = name.toLowerCase();
 
-                if (FORWARDED_REQUEST_HEADERS.contains(lowerName)) {
-                    builder.header(name, request.getHeader(name));
+                if (FORWARDED_REQUEST_HEADERS.contains(
+                        name.toLowerCase(Locale.ROOT))) {
+
+                    builder.header(
+                            name,
+                            request.getHeader(name)
+                    );
                 }
             }
 
             if ("GET".equals(method)) {
                 builder.GET();
+
             } else if ("HEAD".equals(method)) {
                 builder.method(
                         "HEAD",
                         HttpRequest.BodyPublishers.noBody()
                 );
+
             } else {
-                byte[] body = request.getInputStream().readAllBytes();
+                byte[] body =
+                        request.getInputStream().readAllBytes();
 
                 builder.method(
                         "POST",
@@ -180,18 +261,24 @@ public class DvwaProxyController {
                             HttpResponse.BodyHandlers.ofByteArray()
                     );
 
-            HttpHeaders responseHeaders = new HttpHeaders();
+            HttpHeaders responseHeaders =
+                    new HttpHeaders();
 
-            upstream.headers().map().forEach((name, values) -> {
-                String lower = name.toLowerCase();
+            Map<String, java.util.List<String>> headers =
+                    upstream.headers().map();
+
+            headers.forEach((name, values) -> {
+                String lower = name.toLowerCase(Locale.ROOT);
 
                 if (!Set.of(
                         "transfer-encoding",
                         "connection",
                         "content-length",
+                        "content-encoding",
                         "set-cookie",
                         "location"
                 ).contains(lower)) {
+
                     responseHeaders.put(name, values);
                 }
             });
@@ -203,7 +290,11 @@ public class DvwaProxyController {
             if (location != null) {
                 responseHeaders.set(
                         HttpHeaders.LOCATION,
-                        rewriteLocation(location, dvwaSession, taskId)
+                        rewriteLocation(
+                                location,
+                                dvwaSession,
+                                taskId
+                        )
                 );
             }
 
@@ -213,16 +304,41 @@ public class DvwaProxyController {
                     .firstValue("content-type")
                     .orElse("");
 
-            if (contentType.contains("text/html")) {
+            if (contentType.toLowerCase(Locale.ROOT)
+                    .contains("text/html")) {
+
                 String html = new String(
                         responseBody,
-                        java.nio.charset.StandardCharsets.UTF_8
+                        StandardCharsets.UTF_8
                 );
 
                 html = rewriteHtml(html, taskId);
 
                 responseBody = html.getBytes(
-                        java.nio.charset.StandardCharsets.UTF_8
+                        StandardCharsets.UTF_8
+                );
+
+                responseHeaders.remove(
+                        HttpHeaders.CONTENT_LENGTH
+                );
+            }
+
+            if (contentType.toLowerCase(Locale.ROOT)
+                    .contains("text/css")) {
+
+                String css = new String(
+                        responseBody,
+                        StandardCharsets.UTF_8
+                );
+
+                css = rewriteCss(css, taskId);
+
+                responseBody = css.getBytes(
+                        StandardCharsets.UTF_8
+                );
+
+                responseHeaders.remove(
+                        HttpHeaders.CONTENT_LENGTH
                 );
             }
 
@@ -232,15 +348,21 @@ public class DvwaProxyController {
                     .body(responseBody);
 
         } catch (IllegalArgumentException e) {
-            return textResponse(HttpStatus.FORBIDDEN, e.getMessage());
+
+            return textResponse(
+                    HttpStatus.FORBIDDEN,
+                    e.getMessage()
+            );
 
         } catch (IOException e) {
+
             return textResponse(
                     HttpStatus.BAD_GATEWAY,
                     "连接DVWA靶场失败：" + e.getMessage()
             );
 
         } catch (InterruptedException e) {
+
             Thread.currentThread().interrupt();
 
             return textResponse(
@@ -251,80 +373,177 @@ public class DvwaProxyController {
     }
 
     private SysUser getStudent(HttpSession session) {
+
         Object value = session.getAttribute("loginUser");
 
         if (!(value instanceof SysUser)) {
-            throw new IllegalArgumentException("请先登录平台。");
+            throw new IllegalArgumentException(
+                    "请先登录平台。"
+            );
         }
 
         SysUser user = (SysUser) value;
 
         if (!"STUDENT".equals(user.getRole())) {
-            throw new IllegalArgumentException("只有学生可以访问实验靶场。");
+            throw new IllegalArgumentException(
+                    "只有学生可以访问实验靶场。"
+            );
         }
 
         if (user.getId() == null) {
-            throw new IllegalArgumentException("用户身份无效。");
+            throw new IllegalArgumentException(
+                    "用户身份无效。"
+            );
         }
 
         return user;
     }
 
     private void validateLabSession(LabSession session) {
+
         if (session == null) {
-            throw new IllegalArgumentException("当前学生没有该实验靶场。");
+            throw new IllegalArgumentException(
+                    "当前学生没有该实验靶场。"
+            );
         }
 
         if (!"RUNNING".equals(session.getStatus())) {
-            throw new IllegalArgumentException("靶场当前未运行。");
+            throw new IllegalArgumentException(
+                    "靶场当前未运行。"
+            );
         }
 
         if (session.getExpiresAt() == null
-                || !session.getExpiresAt().isAfter(LocalDateTime.now())) {
-            throw new IllegalArgumentException("靶场已到期，请重新启动实验。");
+                || !session.getExpiresAt()
+                .isAfter(LocalDateTime.now())) {
+
+            throw new IllegalArgumentException(
+                    "靶场已到期，请重新启动实验。"
+            );
         }
 
         if (session.getHostPort() == null
-                || session.getHostPort() < 4292
-                || session.getHostPort() > 4399) {
-            throw new IllegalArgumentException("靶场端口无效。");
+                || session.getHostPort() < MIN_PORT
+                || session.getHostPort() > MAX_PORT) {
+
+            throw new IllegalArgumentException(
+                    "靶场端口无效。"
+            );
+        }
+    }
+
+    /**
+     * 根据当前学生的任务查询实验资源。
+     * 只有名称或lessonCode标识为XSS的实验才允许使用此代理。
+     */
+    private void validateXssExperiment(
+            Long userId,
+            Long taskId) {
+
+        ExperimentTask task = taskMapper.selectOne(
+                new LambdaQueryWrapper<ExperimentTask>()
+                        .eq(ExperimentTask::getId, taskId)
+                        .eq(ExperimentTask::getUserId, userId)
+        );
+
+        if (task == null) {
+            throw new IllegalArgumentException(
+                    "实验任务不存在或无权访问。"
+            );
+        }
+
+        Experiment experiment =
+                experimentMapper.selectById(
+                        task.getExperimentId()
+                );
+
+        if (experiment == null) {
+            throw new IllegalArgumentException(
+                    "关联的实验资源不存在。"
+            );
+        }
+
+        String name = experiment.getName() == null
+                ? ""
+                : experiment.getName();
+
+        String lessonCode = experiment.getLessonCode() == null
+                ? ""
+                : experiment.getLessonCode();
+
+        boolean isXss =
+                name.toLowerCase(Locale.ROOT).contains("xss")
+                        || name.contains("跨站脚本")
+                        || lessonCode.toLowerCase(Locale.ROOT)
+                        .contains("xss");
+
+        if (!isXss) {
+            throw new IllegalArgumentException(
+                    "当前代理仅开放XSS实验。"
+            );
         }
     }
 
     private String normalizePath(String path) {
-        String value = path == null ? "" : path;
+
+        String value = path == null ? "" : path.trim();
+
+        String lower = value.toLowerCase(Locale.ROOT);
 
         if (value.contains("\\")
                 || value.contains("..")
                 || value.startsWith("//")
-                || value.contains("%2e")
-                || value.contains("%2E")) {
-            throw new IllegalArgumentException("请求路径不合法。");
+                || lower.contains("%2e")
+                || lower.contains("%2f")
+                || lower.contains("%5c")
+                || value.contains("\0")) {
+
+            throw new IllegalArgumentException(
+                    "请求路径不合法。"
+            );
+        }
+
+        while (value.startsWith("/")) {
+            value = value.substring(1);
         }
 
         return value;
     }
 
     /**
-     * 第一阶段临时路径规则。
-     * 后续第三步会替换为按实验类型配置的严格模块白名单。
+     * XSS实验白名单：
+     * 1. 反射型XSS
+     * 2. 存储型XSS
+     * 3. DOM型XSS
+     * 4. DVWA必要公共静态资源
      */
     private boolean isAllowedPath(String path) {
-        if (path.isBlank()) {
-            return true;
-        }
 
-        if (path.equals("login.php")
-                || path.equals("setup.php")
-                || path.startsWith("config/")
-                || path.startsWith("database/")) {
+        String value = path.toLowerCase(Locale.ROOT);
+
+        if (BLOCKED_PATHS.contains(value)) {
             return false;
         }
 
-        return path.startsWith("vulnerabilities/")
-                || path.startsWith("dvwa/")
-                || path.startsWith("favicon")
-                || path.equals("index.php");
+        if (value.startsWith("config/")
+                || value.startsWith("database/")
+                || value.startsWith("external/")
+                || value.startsWith("vulnerabilities/")) {
+
+            return value.startsWith(
+                    "vulnerabilities/xss_r/"
+            ) || value.startsWith(
+                    "vulnerabilities/xss_s/"
+            ) || value.startsWith(
+                    "vulnerabilities/xss_d/"
+            );
+        }
+
+        return value.startsWith("dvwa/css/")
+                || value.startsWith("dvwa/js/")
+                || value.startsWith("dvwa/images/")
+                || value.startsWith("favicon")
+                || value.equals("favicon.ico");
     }
 
     private String rewriteLocation(
@@ -335,61 +554,159 @@ public class DvwaProxyController {
         String base = session.getBaseUrl();
 
         if (location.startsWith(base)) {
-            return location.substring(base.length())
-                    .replaceFirst("^/", "/student/lab/" + taskId + "/");
+            String path = location.substring(base.length());
+
+            return rewriteUrlPath(path, taskId);
         }
 
         if (location.startsWith("/")) {
-            return "/student/lab/" + taskId + location;
+            return rewriteUrlPath(location, taskId);
         }
 
         return location;
     }
 
-    private String rewriteHtml(String html, Long taskId) {
-        String prefix = "/student/lab/" + taskId + "/";
+    private String rewriteUrlPath(
+            String path,
+            Long taskId) {
 
-        html = html.replace(
-                "href=\"/",
-                "href=\"" + prefix
-        );
+        String prefix = "/student/lab/" + taskId;
 
-        html = html.replace(
-                "src=\"/",
-                "src=\"" + prefix
-        );
+        if (path.startsWith(prefix + "/")
+                || path.equals(prefix)) {
+            return path;
+        }
 
-        html = html.replace(
-                "action=\"/",
-                "action=\"" + prefix
-        );
+        return prefix + path;
+    }
 
-        html = html.replace(
-                "href='/",
-                "href='" + prefix
-        );
+    /**
+     * 改写HTML中的绝对路径和相对路径。
+     * 例如：
+     * dvwa/css/main.css
+     * /dvwa/css/main.css
+     * vulnerabilities/xss_r/
+     */
+    private String rewriteHtml(
+            String html,
+            Long taskId) {
 
-        html = html.replace(
-                "src='/",
-                "src='" + prefix
-        );
+        Matcher matcher =
+                HTML_URL_PATTERN.matcher(html);
 
-        html = html.replace(
-                "action='/",
-                "action='" + prefix
-        );
+        StringBuffer result = new StringBuffer();
 
-        return html;
+        while (matcher.find()) {
+
+            String attribute = matcher.group(1);
+            String quote = matcher.group(2);
+            String originalUrl = matcher.group(3);
+
+            String rewrittenUrl =
+                    rewriteResourceUrl(
+                            originalUrl,
+                            taskId
+                    );
+
+            String replacement =
+                    attribute + "=" + quote
+                            + rewrittenUrl + quote;
+
+            matcher.appendReplacement(
+                    result,
+                    Matcher.quoteReplacement(replacement)
+            );
+        }
+
+        matcher.appendTail(result);
+
+        return result.toString();
+    }
+
+    private String rewriteCss(
+            String css,
+            Long taskId) {
+
+        Matcher matcher =
+                CSS_URL_PATTERN.matcher(css);
+
+        StringBuffer result = new StringBuffer();
+
+        while (matcher.find()) {
+
+            String quote = matcher.group(1);
+            String originalUrl = matcher.group(2);
+
+            String rewrittenUrl =
+                    rewriteResourceUrl(
+                            originalUrl,
+                            taskId
+                    );
+
+            String replacement =
+                    "url(" + quote + rewrittenUrl + quote + ")";
+
+            matcher.appendReplacement(
+                    result,
+                    Matcher.quoteReplacement(replacement)
+            );
+        }
+
+        matcher.appendTail(result);
+
+        return result.toString();
+    }
+
+    private String rewriteResourceUrl(
+            String originalUrl,
+            Long taskId) {
+
+        if (originalUrl == null
+                || originalUrl.isBlank()
+                || originalUrl.startsWith("#")
+                || originalUrl.startsWith("data:")
+                || originalUrl.startsWith("javascript:")
+                || originalUrl.startsWith("http://")
+                || originalUrl.startsWith("https://")
+                || originalUrl.startsWith("//")) {
+
+            return originalUrl;
+        }
+
+        String value = originalUrl;
+
+        if (value.startsWith("/")) {
+            return rewriteUrlPath(value, taskId);
+        }
+
+        if (value.startsWith("dvwa/")
+                || value.startsWith("vulnerabilities/")
+                || value.startsWith("index.php")
+                || value.startsWith("favicon")) {
+
+            return "/student/lab/" + taskId + "/" + value;
+        }
+
+        return originalUrl;
     }
 
     private ResponseEntity<byte[]> textResponse(
             HttpStatus status,
             String message) {
 
-        return ResponseEntity.status(status)
-                .contentType(MediaType.TEXT_PLAIN)
-                .body(message.getBytes(
-                        java.nio.charset.StandardCharsets.UTF_8
-                ));
+        return ResponseEntity
+                .status(status)
+                .contentType(
+                        new MediaType(
+                                "text",
+                                "plain",
+                                StandardCharsets.UTF_8
+                        )
+                )
+                .body(
+                        message.getBytes(
+                                StandardCharsets.UTF_8
+                        )
+                );
     }
 }
