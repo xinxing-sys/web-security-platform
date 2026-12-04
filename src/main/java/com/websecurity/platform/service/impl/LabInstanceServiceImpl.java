@@ -28,6 +28,7 @@ public class LabInstanceServiceImpl implements LabInstanceService {
     private final LabPortAllocator labPortAllocator;
     private final DockerLabProperties dockerLabProperties;
     private final DvwaInitializer dvwaInitializer;
+    private final DvwaSessionManager dvwaSessionManager;
 
     public LabInstanceServiceImpl(
             LabSessionMapper labSessionMapper,
@@ -35,7 +36,8 @@ public class LabInstanceServiceImpl implements LabInstanceService {
             DockerComposeManager dockerComposeManager,
             LabPortAllocator labPortAllocator,
             DockerLabProperties dockerLabProperties,
-            DvwaInitializer dvwaInitializer) {
+            DvwaInitializer dvwaInitializer,
+            DvwaSessionManager dvwaSessionManager) {
 
         this.labSessionMapper = labSessionMapper;
         this.labSessionService = labSessionService;
@@ -43,6 +45,7 @@ public class LabInstanceServiceImpl implements LabInstanceService {
         this.labPortAllocator = labPortAllocator;
         this.dockerLabProperties = dockerLabProperties;
         this.dvwaInitializer = dvwaInitializer;
+        this.dvwaSessionManager = dvwaSessionManager;
     }
 
     /**
@@ -83,6 +86,17 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                     );
 
             if (webRunning && dbRunning) {
+
+                // Java应用重启后，内存会话可能已经丢失。
+                // 只有会话不存在时才重新登录，不重新初始化数据库。
+                if (dvwaSessionManager.getSession(taskId) == null) {
+
+                    dvwaSessionManager.authenticate(
+                            taskId,
+                            session.getHostPort()
+                    );
+                }
+
                 return session;
             }
         }
@@ -187,11 +201,17 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                     "http://127.0.0.1:" + port + "/setup.php"
             );
 
-            // 自动初始化DVWA数据库。
-            // 只有初始化验证通过后，才允许将实例标记为RUNNING。
+            // 检查并自动初始化DVWA数据库。
+            // 已初始化的实例不会再次重置数据库。
             dvwaInitializer.initialize(port);
 
-            // 更新运行状态和有效期。
+            // 数据库初始化检查通过后，执行DVWA自动登录。
+            dvwaSessionManager.authenticate(
+                    taskId,
+                    port
+            );
+
+            // 自动登录验证通过后，才允许标记实例为RUNNING。
             LocalDateTime now = LocalDateTime.now();
 
             Integer lifetime =
@@ -220,6 +240,9 @@ public class LabInstanceServiceImpl implements LabInstanceService {
             return session;
 
         } catch (Exception e) {
+
+            // 登录或启动失败时清除当前任务的内存会话。
+            dvwaSessionManager.removeSession(taskId);
 
             String errorMessage = e.getMessage();
 
@@ -333,6 +356,9 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                 envFile,
                 session.getHostPort()
         );
+
+        // Docker销毁成功后，清除后端登录会话。
+        dvwaSessionManager.removeSession(taskId);
 
         // Docker销毁成功后才更新数据库。
         session.setStatus(STATUS_EXPIRED);
