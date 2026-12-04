@@ -230,7 +230,7 @@ public class LabInstanceServiceImpl implements LabInstanceService {
             session.setDbContainerId(dbContainerId);
             session.setHostPort(port);
             session.setAccessUrl(
-                    "http://localhost:" + port
+                    "/student/lab/" + taskId
             );
             session.setStatus(STATUS_RUNNING);
             session.setStartedAt(now);

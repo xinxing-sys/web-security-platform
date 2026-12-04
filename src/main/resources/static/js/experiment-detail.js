@@ -81,34 +81,33 @@ function setButton(text, disabled = false) {
 /**
  * 设置靶场入口
  */
+/**
+ * 设置平台专属靶场入口
+ */
 function setLabLink(accessUrl) {
     const labLink = document.getElementById("labLink");
 
-    if (!accessUrl) {
+    if (!accessUrl || !currentTask || !currentTask.id) {
         labLink.hidden = true;
         labLink.removeAttribute("href");
         return;
     }
 
-    try {
-        const url = new URL(accessUrl);
+    const expectedPath = `/student/lab/${currentTask.id}`;
 
-        // 只允许本机DVWA地址
-        if (
-            !["http:", "https:"].includes(url.protocol) ||
-            !["localhost", "127.0.0.1"].includes(url.hostname)
-        ) {
-            throw new Error("靶场地址不符合本机实验环境要求");
-        }
-
-        labLink.href = url.href;
-        labLink.hidden = false;
-
-    } catch (error) {
+    // 只接受当前任务对应的平台代理地址
+    if (accessUrl !== expectedPath) {
         labLink.hidden = true;
         labLink.removeAttribute("href");
-        showMessage(error.message, true);
+        showMessage("靶场访问地址不合法，请重新启动靶场。", true);
+        return;
     }
+
+    labLink.href = expectedPath;
+    labLink.target = "_blank";
+    labLink.rel = "noopener noreferrer";
+    labLink.textContent = "进入专属实验环境";
+    labLink.hidden = false;
 }
 
 /**
