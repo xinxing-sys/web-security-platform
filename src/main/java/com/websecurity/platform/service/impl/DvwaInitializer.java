@@ -19,9 +19,11 @@ import java.util.regex.Pattern;
 /**
  * DVWA自动初始化组件。
  *
- * 先检查数据库是否已经初始化。
- * 已初始化时直接跳过，避免重启实例时重置实验数据。
- * 未初始化时才执行setup.php数据库初始化流程。
+ * 通过一次无效登录探测数据库是否已经初始化：
+ * 1. 数据库已初始化：无效登录返回login.php，不执行重置。
+ * 2. 数据库未初始化：无效登录被重定向到setup.php，再执行初始化。
+ *
+ * 全程使用同一个CookieManager，保持PHP Session和CSRF Token一致。
  */
 @Component
 public class DvwaInitializer {
@@ -38,6 +40,12 @@ public class DvwaInitializer {
 
     private static final Duration REQUEST_TIMEOUT =
             Duration.ofSeconds(20);
+
+    private static final String PROBE_USERNAME =
+            "__dvwa_initialization_probe__";
+
+    private static final String PROBE_PASSWORD =
+            "__dvwa_invalid_probe_password__";
 
     /**
      * 自动初始化指定端口的DVWA实例。
@@ -66,49 +74,73 @@ public class DvwaInitializer {
 
         try {
 
-            // 第一步：先检查是否已经初始化。
-            HttpResponse<String> firstLoginPage =
+            // 第一步：获取登录页面和当前PHP Session的CSRF Token。
+            HttpResponse<String> loginPage =
                     sendGet(client, baseUrl + "/login.php");
 
-            if (firstLoginPage.statusCode() != 200) {
+            if (loginPage.statusCode() != 200) {
                 throw new IllegalStateException(
                         "无法访问DVWA登录页面，HTTP状态码："
-                                + firstLoginPage.statusCode()
+                                + loginPage.statusCode()
                 );
             }
 
-            if (isDatabaseInitialized(firstLoginPage.body())) {
-                // 已经初始化，绝不再次提交Create / Reset Database。
+            String loginToken = extractToken(loginPage.body());
+
+            if (loginToken == null || loginToken.isBlank()) {
+                throw new IllegalStateException(
+                        "无法获取DVWA登录页面CSRF Token"
+                );
+            }
+
+            // 第二步：提交一次无效登录，安全探测users表是否存在。
+            HttpResponse<String> probeResponse =
+                    sendLoginProbe(
+                            client,
+                            baseUrl,
+                            loginToken
+                    );
+
+            String probePath =
+                    probeResponse.uri().getPath();
+
+            if ("/login.php".equals(probePath)) {
+                // 已初始化：无效登录留在login.php。
+                // 绝不执行Create / Reset Database。
                 return;
             }
 
-            // 第二步：未初始化时才访问setup.php。
-            HttpResponse<String> setupPage =
-                    sendGet(client, baseUrl + "/setup.php");
-
-            if (setupPage.statusCode() < 200
-                    || setupPage.statusCode() >= 400) {
-
+            if (!"/setup.php".equals(probePath)) {
                 throw new IllegalStateException(
-                        "无法访问DVWA初始化页面，HTTP状态码："
-                                + setupPage.statusCode()
+                        "DVWA初始化状态探测出现异常，最终路径："
+                                + probePath
                 );
             }
 
-            String token = extractToken(setupPage.body());
+            // 第三步：未初始化，使用同一PHP Session访问setup.php。
+            HttpResponse<String> setupPage = probeResponse;
 
-            if (token == null || token.isBlank()) {
+            if (setupPage.statusCode() != 200) {
+                setupPage = sendGet(
+                        client,
+                        baseUrl + "/setup.php"
+                );
+            }
+
+            String setupToken = extractToken(setupPage.body());
+
+            if (setupToken == null || setupToken.isBlank()) {
                 throw new IllegalStateException(
                         "未能从DVWA初始化页面获取CSRF Token"
                 );
             }
 
-            // 第三步：使用同一个Cookie和Token提交初始化请求。
+            // 第四步：提交数据库初始化请求。
             String formData =
                     "create_db="
                             + encode("Create / Reset Database")
                             + "&user_token="
-                            + encode(token);
+                            + encode(setupToken);
 
             HttpRequest initializeRequest =
                     HttpRequest.newBuilder()
@@ -147,15 +179,37 @@ public class DvwaInitializer {
                 );
             }
 
-            // 第四步：重新检查登录页面。
+            // 第五步：重新访问登录页并再次探测。
             HttpResponse<String> finalLoginPage =
                     sendGet(client, baseUrl + "/login.php");
 
-            if (finalLoginPage.statusCode() != 200
-                    || !isDatabaseInitialized(finalLoginPage.body())) {
-
+            if (finalLoginPage.statusCode() != 200) {
                 throw new IllegalStateException(
-                        "DVWA数据库初始化验证失败，请检查实例日志"
+                        "DVWA初始化后无法访问登录页面"
+                );
+            }
+
+            String finalToken = extractToken(finalLoginPage.body());
+
+            if (finalToken == null || finalToken.isBlank()) {
+                throw new IllegalStateException(
+                        "DVWA初始化后无法获取登录CSRF Token"
+                );
+            }
+
+            HttpResponse<String> finalProbe =
+                    sendLoginProbe(
+                            client,
+                            baseUrl,
+                            finalToken
+                    );
+
+            if (!"/login.php".equals(
+                    finalProbe.uri().getPath()
+            )) {
+                throw new IllegalStateException(
+                        "DVWA数据库初始化验证失败，最终响应路径："
+                                + finalProbe.uri().getPath()
                 );
             }
 
@@ -178,23 +232,48 @@ public class DvwaInitializer {
     }
 
     /**
-     * 判断DVWA数据库是否已经初始化。
+     * 提交无效登录，用于判断users表是否存在。
+     *
+     * 不会修改数据库，也不会重置已有数据。
      */
-    private boolean isDatabaseInitialized(String html) {
+    private HttpResponse<String> sendLoginProbe(
+            HttpClient client,
+            String baseUrl,
+            String token)
+            throws IOException, InterruptedException {
 
-        if (html == null || html.isBlank()) {
-            return false;
-        }
+        String formData =
+                "username=" + encode(PROBE_USERNAME)
+                        + "&password=" + encode(PROBE_PASSWORD)
+                        + "&Login=" + encode("Login")
+                        + "&user_token=" + encode(token);
 
-        boolean loginFormExists =
-                html.contains("name=\"username\"")
-                        || html.contains("name='username'");
+        HttpRequest request =
+                HttpRequest.newBuilder()
+                        .uri(URI.create(baseUrl + "/login.php"))
+                        .timeout(REQUEST_TIMEOUT)
+                        .header(
+                                "Content-Type",
+                                "application/x-www-form-urlencoded"
+                        )
+                        .header(
+                                "Referer",
+                                baseUrl + "/login.php"
+                        )
+                        .POST(
+                                HttpRequest.BodyPublishers.ofString(
+                                        formData,
+                                        StandardCharsets.UTF_8
+                                )
+                        )
+                        .build();
 
-        boolean databaseNotInitialized =
-                html.contains("First time using DVWA")
-                        || html.contains("Need to run 'setup.php'");
-
-        return loginFormExists && !databaseNotInitialized;
+        return client.send(
+                request,
+                HttpResponse.BodyHandlers.ofString(
+                        StandardCharsets.UTF_8
+                )
+        );
     }
 
     /**

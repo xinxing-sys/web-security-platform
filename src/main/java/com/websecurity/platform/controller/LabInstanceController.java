@@ -9,11 +9,16 @@ import com.websecurity.platform.service.LabRenewalService;
 import com.websecurity.platform.service.LabSessionService;
 import com.websecurity.platform.vo.LabSessionVO;
 import jakarta.servlet.http.HttpSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/labs")
 public class LabInstanceController {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(LabInstanceController.class);
 
     private final LabInstanceService labInstanceService;
     private final LabSessionService labSessionService;
@@ -55,8 +60,10 @@ public class LabInstanceController {
             return ApiResponse.error(e.getMessage());
 
         } catch (Exception e) {
+            log.error("启动DVWA靶场时发生未处理异常，taskId={}", taskId, e);
+
             return ApiResponse.error(
-                    "DVWA靶场启动失败，请检查Docker服务"
+                    "DVWA靶场启动失败，请查看服务端日志获取详细原因"
             );
         }
     }

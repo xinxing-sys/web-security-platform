@@ -28,21 +28,21 @@ public class LabPortAllocator {
     }
 
     /**
-     * 判断端口是否已经分配给其他任务。
-     *
-     * EXPIRED 状态表示实例已经成功销毁，可以释放端口。
-     * 其他状态暂时都视为占用，避免误分配。
+     * 数据库唯一索引会限制所有记录的端口值，因此只排除当前实例记录。
      */
-    public boolean isReservedByOtherTask(
+    private boolean isReservedByOtherSession(
             int port,
-            Long taskId) {
+            Long sessionId) {
 
-        Long count = labSessionMapper.selectCount(
+        LambdaQueryWrapper<LabSession> query =
                 new LambdaQueryWrapper<LabSession>()
-                        .eq(LabSession::getHostPort, port)
-                        .ne(LabSession::getTaskId, taskId)
-                        .ne(LabSession::getStatus, "EXPIRED")
-        );
+                        .eq(LabSession::getHostPort, port);
+
+        if (sessionId != null) {
+            query.ne(LabSession::getId, sessionId);
+        }
+
+        Long count = labSessionMapper.selectCount(query);
 
         return count != null && count > 0;
     }
@@ -52,7 +52,7 @@ public class LabPortAllocator {
      */
     public boolean canReusePort(
             int port,
-            Long taskId) {
+            Long sessionId) {
 
         if (port < portStart || port > portEnd) {
             return false;
@@ -62,13 +62,15 @@ public class LabPortAllocator {
             return false;
         }
 
-        return !isReservedByOtherTask(port, taskId);
+        return !isReservedByOtherSession(port, sessionId);
     }
 
     /**
      * 为指定任务分配一个新端口。
      */
-    public synchronized int allocate(Long taskId) {
+    public synchronized int allocate(
+            Long taskId,
+            Long sessionId) {
 
         if (taskId == null || taskId <= 0) {
             throw new IllegalArgumentException(
@@ -92,8 +94,8 @@ public class LabPortAllocator {
                 continue;
             }
 
-            // 检查数据库中是否被其他未过期任务占用
-            if (isReservedByOtherTask(port, taskId)) {
+            // 数据库唯一索引不区分任务或状态，按记录ID排除当前实例。
+            if (isReservedByOtherSession(port, sessionId)) {
                 continue;
             }
 

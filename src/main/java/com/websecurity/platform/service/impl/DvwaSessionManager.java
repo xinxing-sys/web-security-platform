@@ -33,6 +33,12 @@ public class DvwaSessionManager {
     private static final Duration REQUEST_TIMEOUT =
             Duration.ofSeconds(20);
 
+    private static final String LOGIN_PATH = "/login.php";
+    private static final String INDEX_PATH = "/index.php";
+
+    private static final String SUCCESS_MARKER =
+            "Welcome to Damn Vulnerable Web Application!";
+
     private static final Pattern TOKEN_INPUT_PATTERN =
             Pattern.compile(
                     "(?is)<input\\b(?=[^>]*\\bname\\s*=\\s*['\"]user_token['\"])([^>]*)>"
@@ -70,6 +76,13 @@ public class DvwaSessionManager {
 
         validatePort(port);
 
+        if (username == null || username.isBlank()
+                || password == null || password.isBlank()) {
+            throw new IllegalStateException(
+                    "DVWA自动登录账号或密码配置为空"
+            );
+        }
+
         String baseUrl = "http://127.0.0.1:" + port;
 
         CookieManager cookieManager =
@@ -90,7 +103,7 @@ public class DvwaSessionManager {
             HttpResponse<String> loginPage =
                     sendGet(
                             client,
-                            baseUrl + "/login.php"
+                            baseUrl + LOGIN_PATH
                     );
 
             if (loginPage.statusCode() != 200) {
@@ -120,7 +133,7 @@ public class DvwaSessionManager {
 
             HttpRequest loginRequest =
                     HttpRequest.newBuilder()
-                            .uri(URI.create(baseUrl + "/login.php"))
+                            .uri(URI.create(baseUrl + LOGIN_PATH))
                             .timeout(REQUEST_TIMEOUT)
                             .header(
                                     "Content-Type",
@@ -128,7 +141,7 @@ public class DvwaSessionManager {
                             )
                             .header(
                                     "Referer",
-                                    baseUrl + "/login.php"
+                                    baseUrl + LOGIN_PATH
                             )
                             .POST(
                                     HttpRequest.BodyPublishers.ofString(
@@ -155,11 +168,11 @@ public class DvwaSessionManager {
                 );
             }
 
-            // 第四步：访问需要认证的首页，验证登录状态。
+            // 第四步：再次访问需要认证的首页。
             HttpResponse<String> indexPage =
                     sendGet(
                             client,
-                            baseUrl + "/index.php"
+                            baseUrl + INDEX_PATH
                     );
 
             if (indexPage.statusCode() != 200) {
@@ -169,19 +182,34 @@ public class DvwaSessionManager {
                 );
             }
 
+            // 第五步：根据DVWA实际首页内容验证登录状态。
             String html = indexPage.body();
 
+            String finalPath = indexPage.uri().getPath();
+
+            boolean redirectedToLogin =
+                    finalPath != null
+                            && finalPath.endsWith(LOGIN_PATH);
+
+            boolean hasWelcomeTitle =
+                    html != null
+                            && html.contains(SUCCESS_MARKER);
+
             boolean authenticated =
-                    html.contains("Username:")
-                            && html.contains("Security Level:");
+                    !redirectedToLogin
+                            && hasWelcomeTitle;
 
             if (!authenticated) {
                 throw new IllegalStateException(
-                        "DVWA自动登录验证失败，请检查账号密码及实例状态"
+                        "DVWA自动登录验证失败。"
+                                + "最终响应路径：" + finalPath
+                                + "；首页欢迎标记："
+                                + hasWelcomeTitle
+                                + "；请检查DVWA账号密码、PHP Session及登录响应"
                 );
             }
 
-            // 第五步：登录成功后保存客户端和Cookie会话。
+            // 第六步：登录成功后保存客户端和Cookie会话。
             DvwaSession dvwaSession =
                     new DvwaSession(
                             taskId,
@@ -213,8 +241,6 @@ public class DvwaSessionManager {
 
     /**
      * 获取指定任务的登录会话。
-     *
-     * 后续反向代理会使用该客户端访问DVWA。
      */
     public DvwaSession getSession(Long taskId) {
 

@@ -108,14 +108,17 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                 && session.getHostPort() != null
                 && labPortAllocator.canReusePort(
                 session.getHostPort(),
-                taskId
+                session.getId()
         )) {
 
             port = session.getHostPort();
 
         } else {
 
-            port = labPortAllocator.allocate(taskId);
+            port = labPortAllocator.allocate(
+                    taskId,
+                    session == null ? null : session.getId()
+            );
         }
 
         // 创建或更新实例记录。
