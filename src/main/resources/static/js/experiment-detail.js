@@ -7,6 +7,17 @@ let currentTask = null;
 let currentLabSession = null;
 
 /**
+ * 靶场倒计时定时器
+ */
+let labCountdownTimer = null;
+
+/**
+ * 靶场时间相关状态
+ */
+let labExpiresAtTimestamp = null;
+let labStartedAtTimestamp = null;
+
+/**
  * HTML 转义
  */
 function escapeHtml(value) {
@@ -213,14 +224,14 @@ async function loadMyTask() {
 
         renderTaskState();
 
-        // 如果任务正在进行且实验类型为DVWA，
-        // 尝试查询是否已经有可复用的靶场实例。
         if (
             currentTask &&
             currentTask.status === "IN_PROGRESS" &&
             currentExperiment.platformType === "DVWA"
         ) {
             await loadExistingLabSession();
+        } else {
+            hideLabLifecycle();
         }
 
     } catch (error) {
@@ -245,12 +256,299 @@ async function loadExistingLabSession() {
             currentLabSession.status === "RUNNING"
         ) {
             setLabLink(currentLabSession.accessUrl);
+            renderLabLifecycle(currentLabSession);
+        } else {
+            hideLabLifecycle();
         }
 
     } catch (error) {
-        // 尚未创建实例时不显示错误，
-        // 学生点击启动按钮后再创建。
-        console.info("当前任务尚无可复用的DVWA实例：", error.message);
+        currentLabSession = null;
+        hideLabLifecycle();
+
+        console.info(
+            "当前任务尚无可复用的DVWA实例：",
+            error.message
+        );
+    }
+}
+
+/**
+ * 隐藏靶场生命周期区域
+ */
+function hideLabLifecycle() {
+    const card = document.getElementById("labLifecycleCard");
+
+    card.classList.remove("visible", "warning", "expired");
+
+    stopLabCountdown();
+
+    labExpiresAtTimestamp = null;
+    labStartedAtTimestamp = null;
+}
+
+/**
+ * 解析后端返回的时间
+ */
+function parseLabDate(value) {
+    if (!value) {
+        return null;
+    }
+
+    const timestamp = new Date(value).getTime();
+
+    return Number.isNaN(timestamp) ? null : timestamp;
+}
+
+/**
+ * 格式化日期时间
+ */
+function formatLabDate(timestamp) {
+    if (!timestamp) {
+        return "--";
+    }
+
+    return new Date(timestamp).toLocaleString("zh-CN", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+    });
+}
+
+/**
+ * 格式化剩余时间
+ */
+function formatRemainingTime(milliseconds) {
+    if (milliseconds <= 0) {
+        return "00:00:00";
+    }
+
+    const totalSeconds = Math.floor(milliseconds / 1000);
+
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    return [
+        String(hours).padStart(2, "0"),
+        String(minutes).padStart(2, "0"),
+        String(seconds).padStart(2, "0")
+    ].join(":");
+}
+
+/**
+ * 停止倒计时
+ */
+function stopLabCountdown() {
+    if (labCountdownTimer !== null) {
+        clearInterval(labCountdownTimer);
+        labCountdownTimer = null;
+    }
+}
+
+/**
+ * 更新倒计时显示
+ */
+function updateLabCountdown() {
+    if (!labExpiresAtTimestamp) {
+        return;
+    }
+
+    const now = Date.now();
+    const remaining = labExpiresAtTimestamp - now;
+
+    const card = document.getElementById("labLifecycleCard");
+    const countdown = document.getElementById("labCountdown");
+    const status = document.getElementById("lifecycleStatus");
+    const message = document.getElementById("lifecycleMessage");
+    const renewButton = document.getElementById("renewLabButton");
+    const renewHint = document.getElementById("renewHint");
+
+    const isExpired = remaining <= 0;
+    const isWarning = remaining > 0 && remaining <= 10 * 60 * 1000;
+
+    countdown.textContent = formatRemainingTime(remaining);
+
+    card.classList.toggle("warning", isWarning);
+    card.classList.toggle("expired", isExpired);
+
+    countdown.classList.toggle("warning", isWarning);
+    countdown.classList.toggle("expired", isExpired);
+
+    status.classList.remove("warning", "expired");
+
+    if (isExpired) {
+        status.textContent = "靶场已到期";
+        status.classList.add("expired");
+
+        message.textContent =
+            "靶场实例已达到有效期，系统将根据服务端生命周期管理机制进行回收。请勿继续使用该实例。";
+
+        message.className = "lifecycle-message error";
+
+        renewButton.disabled = true;
+        renewHint.textContent =
+            "实例已到期，不能续期。请重新启动实验以创建新的靶场实例。";
+
+        return;
+    }
+
+    if (isWarning) {
+        status.textContent = "即将到期";
+        status.classList.add("warning");
+
+        message.textContent =
+            "注意：靶场剩余时间不足 10 分钟，请及时完成实验或续期，避免实验环境到期回收。";
+
+        message.className = "lifecycle-message warning";
+    } else {
+        status.textContent = "靶场运行中";
+
+        message.textContent =
+            "靶场实例正在运行，请在有效时间内完成实验。";
+
+        message.className = "lifecycle-message";
+    }
+
+    // 根据开始时间计算4小时总时长上限
+    const maximumLifetime = labStartedAtTimestamp
+        ? labStartedAtTimestamp + 4 * 60 * 60 * 1000
+        : null;
+
+    const reachedMaximum = maximumLifetime !== null &&
+        labExpiresAtTimestamp >= maximumLifetime;
+
+    if (reachedMaximum) {
+        renewButton.disabled = true;
+
+        renewHint.textContent =
+            "已达到最长使用时间 4 小时，无法继续续期。";
+
+    } else {
+        renewButton.disabled = false;
+
+        renewHint.textContent =
+            "每次续期 1 小时，累计最长使用时间为 4 小时。";
+    }
+}
+
+/**
+ * 渲染靶场生命周期
+ */
+function renderLabLifecycle(session) {
+    const card = document.getElementById("labLifecycleCard");
+
+    if (!session || session.status !== "RUNNING") {
+        hideLabLifecycle();
+        return;
+    }
+
+    const expiresAt = parseLabDate(session.expiresAt);
+    const startedAt = parseLabDate(session.startedAt);
+
+    if (!expiresAt) {
+        hideLabLifecycle();
+
+        console.warn(
+            "靶场实例没有有效的到期时间字段：",
+            session
+        );
+
+        return;
+    }
+
+    currentLabSession = session;
+
+    labExpiresAtTimestamp = expiresAt;
+    labStartedAtTimestamp = startedAt;
+
+    document.getElementById("labExpiresAt").textContent =
+        formatLabDate(expiresAt);
+
+    card.classList.add("visible");
+
+    stopLabCountdown();
+
+    updateLabCountdown();
+
+    labCountdownTimer = setInterval(
+        updateLabCountdown,
+        1000
+    );
+}
+
+/**
+ * 续期DVWA靶场
+ */
+async function renewDvwaLab() {
+    if (!currentTask || !currentTask.id) {
+        showMessage("无法获取当前实验任务，请刷新页面后重试。", true);
+        return;
+    }
+
+    if (
+        !currentLabSession ||
+        currentLabSession.status !== "RUNNING"
+    ) {
+        showMessage("当前没有可续期的运行中靶场实例。", true);
+        return;
+    }
+
+    if (
+        !labExpiresAtTimestamp ||
+        labExpiresAtTimestamp <= Date.now()
+    ) {
+        showMessage("靶场已经到期，不能续期。请重新启动实验。", true);
+        return;
+    }
+
+    const button = document.getElementById("renewLabButton");
+
+    if (button.disabled) {
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = "正在续期...";
+
+    try {
+        const renewedSession = await apiRequest(
+            `/api/labs/tasks/${encodeURIComponent(currentTask.id)}/renew`,
+            {
+                method: "POST"
+            }
+        );
+
+        if (
+            !renewedSession ||
+            renewedSession.status !== "RUNNING" ||
+            !renewedSession.expiresAt
+        ) {
+            throw new Error("续期接口返回的数据不完整，请刷新页面重新查询。");
+        }
+
+        currentLabSession = renewedSession;
+
+        renderLabLifecycle(renewedSession);
+
+        showMessage("靶场续期成功，已延长 1 小时（受 4 小时总时长上限限制）。");
+
+    } catch (error) {
+        console.error("靶场续期失败：", error);
+
+        showMessage(error.message || "靶场续期失败，请稍后重试。", true);
+
+        // 重新查询服务端实例状态，避免页面显示旧时间
+        await loadExistingLabSession();
+
+    } finally {
+        button.textContent = "续期 1 小时";
+
+        // 根据最新状态重新计算按钮是否可用
+        updateLabCountdown();
     }
 }
 
@@ -357,6 +655,8 @@ async function startDvwaLab() {
 
         setLabLink(currentLabSession.accessUrl);
 
+        renderLabLifecycle(currentLabSession);
+
         showMessage(
             "DVWA靶场启动成功！点击“进入DVWA实验环境”即可开始实验。"
         );
@@ -393,8 +693,21 @@ document.getElementById("claimButton")
     });
 
 /**
+ * 续期按钮事件
+ */
+document.getElementById("renewLabButton")
+    .addEventListener("click", renewDvwaLab);
+
+/**
  * 页面初始化
  */
 document.addEventListener("DOMContentLoaded", function () {
     loadExperimentDetail();
+});
+
+/**
+ * 离开页面时清理定时器
+ */
+window.addEventListener("beforeunload", function () {
+    stopLabCountdown();
 });

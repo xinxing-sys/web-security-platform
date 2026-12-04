@@ -6,6 +6,179 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>实验详情 - Web漏洞实验教学平台</title>
     <link rel="stylesheet" href="/css/experiment-detail.css">
+
+    <style>
+        .lab-lifecycle-card {
+            display: none;
+            margin-top: 20px;
+            padding: 26px 30px;
+            background: #ffffff;
+            border: 1px solid #e5edf8;
+            border-radius: 16px;
+            box-shadow: 0 5px 20px rgba(15, 23, 42, 0.04);
+        }
+
+        .lab-lifecycle-card.visible {
+            display: block;
+        }
+
+        .lab-lifecycle-card.warning {
+            border-color: #f59e0b;
+            background: #fffbeb;
+        }
+
+        .lab-lifecycle-card.expired {
+            border-color: #ef4444;
+            background: #fef2f2;
+        }
+
+        .lifecycle-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .lifecycle-header h2 {
+            color: #172554;
+            font-size: 18px;
+        }
+
+        .lifecycle-status {
+            padding: 6px 12px;
+            border-radius: 20px;
+            background: #dcfce7;
+            color: #15803d;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .lifecycle-status.warning {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .lifecycle-status.expired {
+            background: #fee2e2;
+            color: #b91c1c;
+        }
+
+        .lifecycle-info {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 15px;
+        }
+
+        .lifecycle-item {
+            padding: 17px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+        }
+
+        .lifecycle-item span {
+            display: block;
+            color: #64748b;
+            font-size: 12px;
+        }
+
+        .lifecycle-item strong {
+            display: block;
+            margin-top: 9px;
+            color: #172554;
+            font-size: 20px;
+            overflow-wrap: anywhere;
+        }
+
+        .lifecycle-item .countdown {
+            font-size: 25px;
+            color: #15803d;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .lifecycle-item .countdown.warning {
+            color: #d97706;
+        }
+
+        .lifecycle-item .countdown.expired {
+            color: #dc2626;
+        }
+
+        .lifecycle-message {
+            margin-top: 16px;
+            padding: 12px 15px;
+            border-radius: 8px;
+            background: #eff6ff;
+            color: #1d4ed8;
+            font-size: 13px;
+            line-height: 1.8;
+        }
+
+        .lifecycle-message.warning {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .lifecycle-message.error {
+            background: #fee2e2;
+            color: #b91c1c;
+        }
+
+        .lifecycle-actions {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 18px;
+        }
+
+        .renew-button {
+            min-height: 43px;
+            padding: 0 20px;
+            border: none;
+            border-radius: 8px;
+            background: #2563eb;
+            color: white;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .renew-button:hover:not(:disabled) {
+            background: #1d4ed8;
+        }
+
+        .renew-button:disabled {
+            background: #94a3b8;
+            cursor: not-allowed;
+        }
+
+        .renew-hint {
+            color: #64748b;
+            font-size: 12px;
+        }
+
+        @media (max-width: 650px) {
+            .lab-lifecycle-card {
+                padding: 22px;
+            }
+
+            .lifecycle-info {
+                grid-template-columns: 1fr;
+            }
+
+            .lifecycle-item .countdown {
+                font-size: 22px;
+            }
+
+            .renew-button {
+                width: 100%;
+            }
+        }
+    </style>
 </head>
 <body>
 
@@ -91,6 +264,51 @@
                     仅允许在本机或隔离网络中进行实验，不得用于攻击真实网站或系统。
                 </p>
             </div>
+        </section>
+
+        <!-- 靶场生命周期管理区域 -->
+        <section id="labLifecycleCard" class="lab-lifecycle-card">
+
+            <div class="lifecycle-header">
+                <h2>靶场实例生命周期</h2>
+                <span id="lifecycleStatus" class="lifecycle-status">
+                    靶场运行中
+                </span>
+            </div>
+
+            <div class="lifecycle-info">
+
+                <div class="lifecycle-item">
+                    <span>剩余实验时间</span>
+                    <strong id="labCountdown" class="countdown">--:--:--</strong>
+                </div>
+
+                <div class="lifecycle-item">
+                    <span>靶场到期时间</span>
+                    <strong id="labExpiresAt">--</strong>
+                </div>
+
+            </div>
+
+            <div id="lifecycleMessage" class="lifecycle-message">
+                靶场实例已启动，请在有效时间内完成实验。
+            </div>
+
+            <div class="lifecycle-actions">
+
+                <button
+                        id="renewLabButton"
+                        class="renew-button"
+                        type="button">
+                    续期 1 小时
+                </button>
+
+                <span id="renewHint" class="renew-hint">
+                    每次续期 1 小时，累计最长使用时间为 4 小时。
+                </span>
+
+            </div>
+
         </section>
 
         <section class="action-card">

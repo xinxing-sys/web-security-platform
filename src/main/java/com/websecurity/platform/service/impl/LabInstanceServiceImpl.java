@@ -1,3 +1,4 @@
+
 package com.websecurity.platform.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -9,6 +10,7 @@ import com.websecurity.platform.service.LabSessionService;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 
 @Service
@@ -17,6 +19,8 @@ public class LabInstanceServiceImpl implements LabInstanceService {
     private static final String STATUS_STARTING = "STARTING";
     private static final String STATUS_RUNNING = "RUNNING";
     private static final String STATUS_FAILED = "FAILED";
+    private static final String STATUS_STOPPED = "STOPPED";
+    private static final String STATUS_EXPIRED = "EXPIRED";
 
     private final LabSessionMapper labSessionMapper;
     private final LabSessionService labSessionService;
@@ -236,5 +240,109 @@ public class LabInstanceServiceImpl implements LabInstanceService {
                     e
             );
         }
+    }
+
+    /**
+     * 手动销毁当前学生指定任务的DVWA实例。
+     *
+     * 只允许销毁当前用户自己的实例。
+     * 成功后删除容器、网络和实例专属数据卷，并释放端口。
+     */
+    @Override
+    public synchronized LabSession destroyMyInstance(
+            Long userId,
+            Long taskId) {
+
+        if (userId == null || userId <= 0
+                || taskId == null || taskId <= 0) {
+            throw new IllegalArgumentException("用户或任务信息无效");
+        }
+
+        // 通过用户ID和任务ID双重条件查询，防止越权销毁。
+        LabSession session = labSessionMapper.selectOne(
+                new LambdaQueryWrapper<LabSession>()
+                        .eq(LabSession::getUserId, userId)
+                        .eq(LabSession::getTaskId, taskId)
+                        .last("LIMIT 1")
+        );
+
+        if (session == null) {
+            throw new IllegalArgumentException(
+                    "当前任务没有属于你的靶场实例"
+            );
+        }
+
+        if (STATUS_EXPIRED.equals(session.getStatus())) {
+            throw new IllegalStateException(
+                    "该靶场实例已经销毁"
+            );
+        }
+
+        if (!STATUS_RUNNING.equals(session.getStatus())
+                && !STATUS_STOPPED.equals(session.getStatus())
+                && !STATUS_FAILED.equals(session.getStatus())) {
+            throw new IllegalStateException(
+                    "当前靶场状态不允许手动销毁，请稍后重试"
+            );
+        }
+
+        String expectedProjectName = "lab_task_" + taskId;
+
+        if (!expectedProjectName.equals(session.getInstanceKey())) {
+            throw new IllegalStateException(
+                    "实例名称与当前任务不匹配，拒绝销毁"
+            );
+        }
+
+        if (session.getHostPort() == null) {
+            throw new IllegalStateException(
+                    "实例端口信息缺失，拒绝销毁"
+            );
+        }
+
+        // 由配置根目录和任务ID生成唯一实例.env路径。
+        Path instancesRoot = Paths.get(
+                dockerLabProperties.getInstancesDir()
+        ).toAbsolutePath().normalize();
+
+        Path instanceDir = instancesRoot
+                .resolve(expectedProjectName)
+                .normalize();
+
+        if (!instanceDir.startsWith(instancesRoot)
+                || instanceDir.equals(instancesRoot)) {
+            throw new IllegalStateException(
+                    "实例目录校验失败，拒绝销毁"
+            );
+        }
+
+        Path envFile = instanceDir.resolve(".env");
+
+        // DockerComposeManager内部还会再次校验项目名、目录、
+        // .env内容、端口范围，全部通过后才执行 down --volumes。
+        dockerComposeManager.destroyExpiredInstance(
+                expectedProjectName,
+                envFile,
+                session.getHostPort()
+        );
+
+        // Docker销毁成功后才更新数据库。
+        session.setStatus(STATUS_EXPIRED);
+        session.setHostPort(null);
+        session.setWebContainerId(null);
+        session.setDbContainerId(null);
+        session.setAccessUrl(null);
+        session.setStoppedAt(LocalDateTime.now());
+        session.setLastError(null);
+
+        int updated = labSessionMapper.updateById(session);
+
+        if (updated != 1) {
+            throw new IllegalStateException(
+                    "靶场已销毁，但数据库状态更新失败，请联系管理员检查"
+            );
+        }
+
+        return session;
     }
 }

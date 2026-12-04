@@ -1,3 +1,4 @@
+
 package com.websecurity.platform.controller;
 
 import com.websecurity.platform.common.ApiResponse;
@@ -15,9 +16,7 @@ import org.springframework.web.bind.annotation.*;
 public class LabInstanceController {
 
     private final LabInstanceService labInstanceService;
-
     private final LabSessionService labSessionService;
-
     private final LabRenewalService labRenewalService;
 
     public LabInstanceController(
@@ -32,8 +31,6 @@ public class LabInstanceController {
 
     /**
      * 启动或复用当前学生实验任务对应的DVWA实例。
-     *
-     * POST /api/labs/tasks/{taskId}/start
      */
     @PostMapping("/tasks/{taskId}/start")
     public ApiResponse<LabSessionVO> start(
@@ -41,7 +38,6 @@ public class LabInstanceController {
             HttpSession session) {
 
         try {
-
             SysUser user = getStudent(session);
 
             LabSession labSession =
@@ -55,13 +51,10 @@ public class LabInstanceController {
                     LabSessionVO.fromEntity(labSession)
             );
 
-        } catch (IllegalArgumentException
-                 | IllegalStateException e) {
-
+        } catch (IllegalArgumentException | IllegalStateException e) {
             return ApiResponse.error(e.getMessage());
 
         } catch (Exception e) {
-
             return ApiResponse.error(
                     "DVWA靶场启动失败，请检查Docker服务"
             );
@@ -70,8 +63,6 @@ public class LabInstanceController {
 
     /**
      * 查询当前学生指定任务的靶场实例。
-     *
-     * GET /api/labs/tasks/{taskId}
      */
     @GetMapping("/tasks/{taskId}")
     public ApiResponse<LabSessionVO> getMySession(
@@ -79,13 +70,7 @@ public class LabInstanceController {
             HttpSession session) {
 
         try {
-
             SysUser user = getStudent(session);
-
-            labSessionService.validateTaskForLab(
-                    user.getId(),
-                    taskId
-            );
 
             LabSession labSession =
                     labSessionService.getMySession(
@@ -104,23 +89,16 @@ public class LabInstanceController {
                     LabSessionVO.fromEntity(labSession)
             );
 
-        } catch (IllegalArgumentException
-                 | IllegalStateException e) {
-
+        } catch (IllegalArgumentException | IllegalStateException e) {
             return ApiResponse.error(e.getMessage());
 
         } catch (Exception e) {
-
-            return ApiResponse.error(
-                    "查询靶场实例失败"
-            );
+            return ApiResponse.error("查询靶场实例失败");
         }
     }
 
     /**
      * 延长当前学生靶场实例的有效期。
-     *
-     * POST /api/labs/tasks/{taskId}/renew
      */
     @PostMapping("/tasks/{taskId}/renew")
     public ApiResponse<LabSessionVO> renew(
@@ -128,7 +106,6 @@ public class LabInstanceController {
             HttpSession session) {
 
         try {
-
             SysUser user = getStudent(session);
 
             LabSession labSession =
@@ -142,15 +119,44 @@ public class LabInstanceController {
                     LabSessionVO.fromEntity(labSession)
             );
 
-        } catch (IllegalArgumentException
-                 | IllegalStateException e) {
-
+        } catch (IllegalArgumentException | IllegalStateException e) {
             return ApiResponse.error(e.getMessage());
 
         } catch (Exception e) {
-
             return ApiResponse.error(
                     "靶场续期失败，请稍后重试"
+            );
+        }
+    }
+
+    /**
+     * 手动销毁当前学生指定任务的靶场实例。
+     */
+    @PostMapping("/tasks/{taskId}/destroy")
+    public ApiResponse<LabSessionVO> destroy(
+            @PathVariable Long taskId,
+            HttpSession session) {
+
+        try {
+            SysUser user = getStudent(session);
+
+            LabSession labSession =
+                    labInstanceService.destroyMyInstance(
+                            user.getId(),
+                            taskId
+                    );
+
+            return ApiResponse.success(
+                    "靶场环境已成功销毁，实例数据卷已删除",
+                    LabSessionVO.fromEntity(labSession)
+            );
+
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ApiResponse.error(e.getMessage());
+
+        } catch (Exception e) {
+            return ApiResponse.error(
+                    "靶场销毁失败，实例信息已保留，请检查Docker服务"
             );
         }
     }
@@ -163,9 +169,7 @@ public class LabInstanceController {
         Object loginUser = session.getAttribute("loginUser");
 
         if (!(loginUser instanceof SysUser)) {
-            throw new IllegalArgumentException(
-                    "请先登录"
-            );
+            throw new IllegalArgumentException("请先登录");
         }
 
         SysUser user = (SysUser) loginUser;
