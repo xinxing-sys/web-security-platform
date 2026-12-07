@@ -24,7 +24,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function bindEvents() {
-    elements.statusFilter.addEventListener("change", loadSubmissions);
+    elements.statusFilter.addEventListener("change", filterSubmissions);
 
     document.getElementById("refreshBtn")
         .addEventListener("click", loadSubmissions);
@@ -70,7 +70,10 @@ async function requestJson(url, options = {}) {
 }
 
 /**
- * 加载报告列表
+ * 加载全部报告
+ *
+ * 统计数据始终使用全部报告。
+ * 不再把筛选条件传给后端，避免统计数字随筛选变化。
  */
 async function loadSubmissions() {
     elements.loading.classList.remove("hidden");
@@ -78,23 +81,20 @@ async function loadSubmissions() {
     elements.errorMessage.classList.add("hidden");
     elements.tableBody.innerHTML = "";
 
-    const status = elements.statusFilter.value;
-
-    let url = API_BASE;
-
-    if (status) {
-        url += "?status=" + encodeURIComponent(status);
-    }
-
     try {
-        const data = await requestJson(url);
+        const data = await requestJson(API_BASE);
 
         allSubmissions = Array.isArray(data) ? data : [];
 
+        // 先统计全部报告
         updateStatistics();
-        renderSubmissionList(allSubmissions);
+
+        // 再根据当前筛选条件渲染列表
+        filterSubmissions();
 
     } catch (error) {
+        allSubmissions = [];
+        updateStatistics();
         showError(error.message);
     } finally {
         elements.loading.classList.add("hidden");
@@ -102,9 +102,24 @@ async function loadSubmissions() {
 }
 
 /**
+ * 根据当前审核状态筛选报告
+ *
+ * 只影响列表，不影响顶部统计。
+ */
+function filterSubmissions() {
+    const status = elements.statusFilter.value;
+
+    const filteredSubmissions = status
+        ? allSubmissions.filter(item => item.reviewStatus === status)
+        : allSubmissions;
+
+    renderSubmissionList(filteredSubmissions);
+}
+
+/**
  * 更新顶部统计数据
  *
- * 统计始终基于全部报告，而不是当前筛选结果。
+ * 始终基于全部报告，不受列表筛选条件影响。
  */
 function updateStatistics() {
     const total = allSubmissions.length;
