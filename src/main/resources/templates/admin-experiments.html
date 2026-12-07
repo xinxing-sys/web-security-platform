@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head>
@@ -16,7 +17,7 @@
                 <p>Web Security Learning Platform</p>
             </div>
         </div>
-        <a class="back-link" href="/admin">返回管理员工作台</a>
+        <a class="back-link" th:href="@{/admin}">返回管理员工作台</a>
     </header>
 
     <main>
@@ -24,9 +25,11 @@
             <div>
                 <div class="eyebrow">ADMINISTRATION</div>
                 <h2>实验资源管理</h2>
-                <p>管理平台实验内容、实验分类及靶场配置。</p>
+                <p>管理平台实验内容、实验分类及 DVWA 靶场配置。</p>
             </div>
-            <button class="primary-btn" id="addExperimentBtn">＋ 新增实验</button>
+            <button type="button" class="primary-btn" id="addExperimentBtn">
+                ＋ 新增实验
+            </button>
         </section>
 
         <section class="stats">
@@ -53,23 +56,37 @@
             </div>
 
             <div class="filters">
-                <input id="keyword" type="text" placeholder="输入实验名称或关键词">
-                <select id="categoryFilter">
+                <input
+                        id="keyword"
+                        type="text"
+                        aria-label="实验名称或关键词"
+                        placeholder="输入实验名称或关键词"
+                >
+
+                <select id="categoryFilter" aria-label="按实验分类筛选">
                     <option value="">全部分类</option>
                 </select>
-                <select id="difficultyFilter">
+
+                <select id="difficultyFilter" aria-label="按实验难度筛选">
                     <option value="">全部难度</option>
                     <option value="BEGINNER">入门</option>
                     <option value="INTERMEDIATE">中级</option>
                     <option value="ADVANCED">高级</option>
                 </select>
-                <select id="statusFilter">
+
+                <select id="statusFilter" aria-label="按实验状态筛选">
                     <option value="">全部状态</option>
                     <option value="1">启用</option>
                     <option value="0">停用</option>
                 </select>
-                <button class="primary-btn" id="searchBtn">查询</button>
-                <button class="light-btn" id="resetBtn">重置</button>
+
+                <button type="button" class="primary-btn" id="searchBtn">
+                    查询
+                </button>
+
+                <button type="button" class="light-btn" id="resetBtn">
+                    重置
+                </button>
             </div>
 
             <div class="table-wrap">
@@ -86,6 +103,7 @@
                         <th>操作</th>
                     </tr>
                     </thead>
+
                     <tbody id="experimentTable">
                     <tr>
                         <td colspan="8" class="empty">正在加载...</td>
@@ -96,21 +114,30 @@
 
             <div class="pagination">
                 <span id="pageInfo">共 0 条记录</span>
+
                 <div class="page-controls">
-                    <select id="pageSize">
+                    <select id="pageSize" aria-label="每页显示数量">
                         <option value="10">10条/页</option>
                         <option value="20">20条/页</option>
                         <option value="50">50条/页</option>
                     </select>
-                    <button class="light-btn" id="prevPage">上一页</button>
+
+                    <button type="button" class="light-btn" id="prevPage">
+                        上一页
+                    </button>
+
                     <span id="currentPage">1 / 1</span>
-                    <button class="light-btn" id="nextPage">下一页</button>
+
+                    <button type="button" class="light-btn" id="nextPage">
+                        下一页
+                    </button>
                 </div>
             </div>
         </section>
     </main>
 </div>
 
+<!-- 新增/编辑实验弹窗 -->
 <div class="modal-mask" id="experimentModal">
     <div class="modal">
         <div class="modal-header">
@@ -118,18 +145,35 @@
                 <h3 id="modalTitle">新增实验</h3>
                 <p>请填写实验资源信息</p>
             </div>
-            <button class="close-btn" id="closeModal">×</button>
+
+            <button
+                    type="button"
+                    class="close-btn"
+                    id="closeModal"
+                    aria-label="关闭弹窗"
+            >
+                ×
+            </button>
         </div>
 
         <form id="experimentForm">
             <input type="hidden" id="experimentId">
 
             <div class="form-grid">
+
+                <!-- 实验名称 -->
                 <div class="form-item">
                     <label for="name">实验名称 *</label>
-                    <input id="name" maxlength="200" required placeholder="请输入实验名称">
+                    <input
+                            type="text"
+                            id="name"
+                            maxlength="200"
+                            required
+                            placeholder="请输入实验名称"
+                    >
                 </div>
 
+                <!-- 实验分类 -->
                 <div class="form-item">
                     <label for="categoryId">实验分类 *</label>
                     <select id="categoryId" required>
@@ -137,6 +181,7 @@
                     </select>
                 </div>
 
+                <!-- 实验难度 -->
                 <div class="form-item">
                     <label for="difficulty">实验难度 *</label>
                     <select id="difficulty" required>
@@ -146,36 +191,125 @@
                     </select>
                 </div>
 
+                <!-- 靶场类型：统一使用 DVWA -->
+                <input
+                        type="hidden"
+                        id="platformType"
+                        value="DVWA"
+                >
+
+                <!-- DVWA 模块选择 -->
                 <div class="form-item">
-                    <label for="platformType">靶场类型</label>
-                    <input id="platformType" value="WEBGOAT" maxlength="30">
+                    <label for="dvwaModule">DVWA 漏洞模块 *</label>
+                    <select id="dvwaModule" required>
+                        <option value="">请选择 DVWA 漏洞模块</option>
+
+                        <option value="api">API 安全</option>
+                        <option value="authbypass">认证绕过</option>
+                        <option value="bac">访问控制</option>
+                        <option value="brute">暴力破解</option>
+                        <option value="captcha">验证码安全</option>
+                        <option value="cryptography">密码学</option>
+                        <option value="csp">内容安全策略（CSP）</option>
+                        <option value="csrf">跨站请求伪造（CSRF）</option>
+                        <option value="exec">命令注入</option>
+                        <option value="fi">文件包含</option>
+                        <option value="javascript">JavaScript 安全</option>
+                        <option value="open_redirect">开放重定向</option>
+                        <option value="sqli">SQL 注入</option>
+                        <option value="sqli_blind">SQL 盲注</option>
+                        <option value="upload">文件上传</option>
+                        <option value="weak_id">弱标识符</option>
+                        <option value="xss_d">DOM 型 XSS</option>
+                        <option value="xss_r">反射型 XSS</option>
+                        <option value="xss_s">存储型 XSS</option>
+
+                        <option value="CUSTOM">自定义路径</option>
+                    </select>
                 </div>
 
+                <!-- 实验目标 -->
                 <div class="form-item full">
                     <label for="target">实验目标</label>
-                    <textarea id="target" rows="2" placeholder="描述本实验需要达到的学习目标"></textarea>
+                    <textarea
+                            id="target"
+                            rows="2"
+                            placeholder="描述本实验需要达到的学习目标"
+                    ></textarea>
                 </div>
 
+                <!-- 实验描述 -->
                 <div class="form-item full">
                     <label for="description">实验描述</label>
-                    <textarea id="description" rows="3" placeholder="请输入实验内容介绍"></textarea>
+                    <textarea
+                            id="description"
+                            rows="3"
+                            placeholder="请输入实验内容介绍"
+                    ></textarea>
                 </div>
 
+                <!-- 实验步骤 -->
                 <div class="form-item full">
                     <label for="steps">实验步骤</label>
-                    <textarea id="steps" rows="5" placeholder="请输入实验操作步骤"></textarea>
+                    <textarea
+                            id="steps"
+                            rows="5"
+                            placeholder="请输入实验操作步骤"
+                    ></textarea>
                 </div>
 
-                <div class="form-item">
-                    <label for="platformUrl">靶场地址</label>
-                    <input id="platformUrl" maxlength="500" placeholder="例如 http://localhost:8081">
+                <!-- 靶场地址 -->
+                <div class="form-item full">
+                    <label for="platformUrl">DVWA 靶场地址 *</label>
+                    <input
+                            type="url"
+                            id="platformUrl"
+                            maxlength="500"
+                            required
+                            placeholder="例如 http://localhost:8086"
+                    >
+                    <small class="field-hint">
+                        填写当前实验所使用的 DVWA 实例地址。
+                    </small>
                 </div>
 
-                <div class="form-item">
-                    <label for="lessonCode">WebGoat 关卡代码</label>
-                    <input id="lessonCode" maxlength="100" placeholder="例如 SqlInjection.lesson">
+                <!-- DVWA 模块相对路径 -->
+                <div class="form-item full">
+                    <label for="lessonCode">DVWA 实验路径</label>
+                    <input
+                            type="text"
+                            id="lessonCode"
+                            maxlength="100"
+                            readonly
+                            placeholder="选择漏洞模块后自动生成路径"
+                    >
+                    <small class="field-hint">
+                        系统根据所选漏洞模块生成相对路径。
+                    </small>
                 </div>
 
+                <!-- 高级自定义路径 -->
+                <div class="form-item full">
+                    <details id="advancedPathSettings">
+                        <summary>高级设置：自定义 DVWA 实验路径</summary>
+
+                        <div class="advanced-path-content">
+                            <label for="customLessonCode">自定义路径</label>
+                            <input
+                                    type="text"
+                                    id="customLessonCode"
+                                    maxlength="100"
+                                    placeholder="例如 vulnerabilities/sqli/"
+                            >
+                            <small class="field-hint">
+                                仅填写 DVWA vulnerabilities 目录下的相对路径。
+                                不要填写域名、端口或完整 URL。
+                            </small>
+                        </div>
+                    </details>
+                </div>
+
+                <!-- 实验状态 -->
                 <div class="form-item">
                     <label for="status">实验状态</label>
                     <select id="status">
@@ -183,17 +317,32 @@
                         <option value="0">停用</option>
                     </select>
                 </div>
+
             </div>
 
             <div class="modal-actions">
-                <button type="button" class="light-btn" id="cancelModal">取消</button>
-                <button type="submit" class="primary-btn" id="saveBtn">保存实验</button>
+                <button
+                        type="button"
+                        class="light-btn"
+                        id="cancelModal"
+                >
+                    取消
+                </button>
+
+                <button
+                        type="submit"
+                        class="primary-btn"
+                        id="saveBtn"
+                >
+                    保存实验
+                </button>
             </div>
         </form>
     </div>
 </div>
 
-<div id="toast" class="toast"></div>
+<!-- 消息提示 -->
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script th:src="@{/js/admin-experiments.js}"></script>
 </body>
