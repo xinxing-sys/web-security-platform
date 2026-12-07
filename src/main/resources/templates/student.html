@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -26,6 +27,7 @@
         <a href="#vulnerabilities" class="nav-item">漏洞知识</a>
         <a href="#tasks" class="nav-item">我的任务</a>
         <a href="/student/learning" class="nav-item">学习分析</a>
+
         <div class="sidebar-bottom">
             <div class="sidebar-user">
                 <div class="avatar" id="sidebarAvatar">学</div>
@@ -88,6 +90,7 @@
             </div>
         </section>
 
+        <!-- 实验资源 -->
         <section class="content-section" id="experiments">
             <div class="section-heading">
                 <div>
@@ -100,8 +103,38 @@
             <div id="experimentList" class="resource-grid">
                 <div class="loading">正在加载实验资源...</div>
             </div>
+
+            <!-- 实验资源分页 -->
+            <div class="knowledge-pagination" id="experimentPagination">
+
+                <button
+                        type="button"
+                        id="experimentPrevButton"
+                        class="knowledge-page-button"
+                        disabled
+                >
+                    上一页
+                </button>
+
+                <span id="experimentPageInfo">第 1 页</span>
+
+                <button
+                        type="button"
+                        id="experimentNextButton"
+                        class="knowledge-page-button"
+                        disabled
+                >
+                    下一页
+                </button>
+
+            </div>
+
+            <div class="knowledge-result-bar" id="experimentResultText">
+                正在加载实验资源...
+            </div>
         </section>
 
+        <!-- 漏洞知识 -->
         <section class="content-section" id="vulnerabilities">
             <div class="section-heading">
                 <div>
@@ -150,17 +183,15 @@
 
             </div>
 
-            <!-- 搜索结果信息 -->
             <div class="knowledge-result-bar">
                 <span id="knowledgeResultText">正在加载漏洞知识...</span>
             </div>
 
-            <!-- 漏洞知识列表 -->
             <div id="vulnerabilityList" class="knowledge-list">
                 <div class="loading">正在加载漏洞知识...</div>
             </div>
 
-            <!-- 分页 -->
+            <!-- 漏洞知识分页 -->
             <div class="knowledge-pagination">
                 <button
                         type="button"
@@ -184,6 +215,7 @@
             </div>
         </section>
 
+        <!-- 我的实验任务 -->
         <section class="content-section" id="tasks">
             <div class="section-heading">
                 <div>
@@ -211,8 +243,6 @@
                 </table>
             </div>
         </section>
-
-
 
         <footer class="footer">
             基于 Java Web 的 Web 漏洞实验教学平台

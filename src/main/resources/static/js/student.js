@@ -1,17 +1,20 @@
+
+/**
+ * 实验资源分页状态
+ */
+let experimentCurrentPage = 1;
+const experimentPageSize = 8;
+let experimentTotalPages = 1;
+let experimentTotal = 0;
+
 /**
  * 漏洞知识搜索和分页状态
  */
 let knowledgeCurrentPage = 1;
-
 const knowledgePageSize = 6;
-
 let knowledgeTotalPages = 1;
-
 let knowledgeTotal = 0;
-
 let knowledgeCategoriesLoaded = false;
-
-
 
 /**
  * HTML 转义，避免接口数据被当成 HTML 执行
@@ -66,23 +69,101 @@ async function loadUser() {
 
 /**
  * 加载实验资源
+ *
+ * 支持：
+ * 1. 每页显示 8 条实验
+ * 2. 上一页和下一页
+ * 3. 显示实验总数
+ * 4. 显示当前页数和总页数
  */
 async function loadExperiments() {
     const container = document.getElementById("experimentList");
+    const resultText = document.getElementById("experimentResultText");
+    const pageInfo = document.getElementById("experimentPageInfo");
+    const prevButton = document.getElementById("experimentPrevButton");
+    const nextButton = document.getElementById("experimentNextButton");
+
+    if (!container) {
+        return;
+    }
+
+    container.innerHTML = '<div class="loading">正在加载实验资源...</div>';
+
+    if (resultText) {
+        resultText.textContent = "正在查询实验资源...";
+    }
+
+    if (prevButton) {
+        prevButton.disabled = true;
+    }
+
+    if (nextButton) {
+        nextButton.disabled = true;
+    }
 
     try {
-        const data = await apiRequest("/api/experiments?pageNum=1&pageSize=4");
+        const params = new URLSearchParams();
 
+        params.set("pageNum", String(experimentCurrentPage));
+        params.set("pageSize", String(experimentPageSize));
+
+        const data = await apiRequest(
+            `/api/experiments?${params.toString()}`
+        );
+
+        const records = Array.isArray(data.records)
+            ? data.records
+            : [];
+
+        experimentTotal = Number(data.total || 0);
+
+        experimentTotalPages = Math.max(
+            1,
+            Number(data.totalPages || 1)
+        );
+
+        experimentCurrentPage = Number(
+            data.pageNum || experimentCurrentPage
+        );
+
+        // 更新首页实验资源统计数量
         document.getElementById("experimentCount").textContent =
-            data.total ?? 0;
+            experimentTotal;
 
-        const records = data.records || [];
+        // 更新分页信息
+        if (pageInfo) {
+            pageInfo.textContent =
+                `第 ${experimentCurrentPage} 页 / 共 ${experimentTotalPages} 页`;
+        }
 
+        if (resultText) {
+            resultText.textContent =
+                `共找到 ${experimentTotal} 个实验资源，每页显示 ${experimentPageSize} 个`;
+        }
+
+        // 更新上一页、下一页按钮状态
+        if (prevButton) {
+            prevButton.disabled = experimentCurrentPage <= 1;
+        }
+
+        if (nextButton) {
+            nextButton.disabled =
+                experimentCurrentPage >= experimentTotalPages;
+        }
+
+        // 没有实验资源
         if (records.length === 0) {
-            container.innerHTML = '<div class="empty">暂时没有可用的实验资源</div>';
+            container.innerHTML =
+                '<div class="empty">暂时没有可用的实验资源</div>';
+
+            if (resultText) {
+                resultText.textContent = "共找到 0 个实验资源";
+            }
+
             return;
         }
 
+        // 渲染实验资源卡片
         container.innerHTML = records.map(item => `
             <a
                 class="resource-card resource-link"
@@ -106,11 +187,48 @@ async function loadExperiments() {
         `).join("");
 
     } catch (error) {
+        console.error("加载实验资源失败：", error);
+
         container.innerHTML =
             `<div class="empty">${escapeHtml(error.message)}</div>`;
+
+        if (resultText) {
+            resultText.textContent = "实验资源加载失败";
+        }
+
+        if (pageInfo) {
+            pageInfo.textContent = "暂不可用";
+        }
     }
 }
 
+/**
+ * 初始化实验资源分页
+ */
+function initializeExperimentPagination() {
+    const prevButton = document.getElementById("experimentPrevButton");
+    const nextButton = document.getElementById("experimentNextButton");
+
+    if (!prevButton || !nextButton) {
+        return;
+    }
+
+    // 上一页
+    prevButton.addEventListener("click", () => {
+        if (experimentCurrentPage > 1) {
+            experimentCurrentPage--;
+            loadExperiments();
+        }
+    });
+
+    // 下一页
+    nextButton.addEventListener("click", () => {
+        if (experimentCurrentPage < experimentTotalPages) {
+            experimentCurrentPage++;
+            loadExperiments();
+        }
+    });
+}
 
 /**
  * 加载漏洞分类
@@ -125,7 +243,6 @@ async function loadKnowledgeCategories() {
     try {
         const categories = await apiRequest("/api/categories");
 
-        // 清空原有选项，保留全部分类
         select.innerHTML = '<option value="">全部分类</option>';
 
         if (!Array.isArray(categories)) {
@@ -152,8 +269,6 @@ async function loadKnowledgeCategories() {
     }
 }
 
-
-
 /**
  * 加载漏洞知识
  *
@@ -165,15 +280,10 @@ async function loadKnowledgeCategories() {
  * 5. 保留原有知识详情跳转
  */
 async function loadVulnerabilities() {
-
     const container = document.getElementById("vulnerabilityList");
-
     const resultText = document.getElementById("knowledgeResultText");
-
     const pageInfo = document.getElementById("knowledgePageInfo");
-
     const prevButton = document.getElementById("knowledgePrevButton");
-
     const nextButton = document.getElementById("knowledgeNextButton");
 
     if (!container) {
@@ -190,7 +300,6 @@ async function loadVulnerabilities() {
     nextButton.disabled = true;
 
     try {
-
         const keyword = document
             .getElementById("knowledgeKeyword")
             .value
@@ -200,11 +309,9 @@ async function loadVulnerabilities() {
             .getElementById("knowledgeCategory")
             .value;
 
-        // 构建查询参数
         const params = new URLSearchParams();
 
         params.set("pageNum", String(knowledgeCurrentPage));
-
         params.set("pageSize", String(knowledgePageSize));
 
         if (keyword) {
@@ -215,7 +322,6 @@ async function loadVulnerabilities() {
             params.set("categoryId", categoryId);
         }
 
-        // 调用已有后端分页查询接口
         const data = await apiRequest(
             `/api/vulnerabilities?${params.toString()}`
         );
@@ -235,17 +341,14 @@ async function loadVulnerabilities() {
             data.pageNum || knowledgeCurrentPage
         );
 
-        // 首次或无筛选条件时，同步更新首页知识总数
         if (!keyword && !categoryId) {
             document.getElementById("vulnerabilityCount").textContent =
                 knowledgeTotal;
         }
 
-        // 更新搜索结果
         resultText.textContent =
             `共找到 ${knowledgeTotal} 条漏洞知识`;
 
-        // 更新分页信息
         pageInfo.textContent =
             `第 ${knowledgeCurrentPage} 页 / 共 ${knowledgeTotalPages} 页`;
 
@@ -254,9 +357,7 @@ async function loadVulnerabilities() {
         nextButton.disabled =
             knowledgeCurrentPage >= knowledgeTotalPages;
 
-        // 没有数据
         if (records.length === 0) {
-
             container.innerHTML = `
                 <div class="knowledge-empty">
                     <div class="knowledge-empty-icon">⌕</div>
@@ -268,7 +369,6 @@ async function loadVulnerabilities() {
             return;
         }
 
-        // 渲染漏洞知识卡片
         container.innerHTML = records.map(item => `
             <a
                 class="knowledge-card knowledge-link"
@@ -288,7 +388,6 @@ async function loadVulnerabilities() {
         `).join("");
 
     } catch (error) {
-
         console.error("加载漏洞知识失败：", error);
 
         container.innerHTML = `
@@ -299,14 +398,11 @@ async function loadVulnerabilities() {
         `;
 
         resultText.textContent = "查询失败";
-
         pageInfo.textContent = "暂不可用";
 
         showKnowledgeError(error.message);
     }
 }
-
-
 
 /**
  * 显示漏洞知识错误
@@ -323,9 +419,7 @@ function showKnowledgeError(message) {
  * 执行漏洞知识搜索
  */
 function searchKnowledge() {
-
     knowledgeCurrentPage = 1;
-
     loadVulnerabilities();
 }
 
@@ -333,9 +427,7 @@ function searchKnowledge() {
  * 重置漏洞知识搜索条件
  */
 function resetKnowledgeFilters() {
-
     document.getElementById("knowledgeKeyword").value = "";
-
     document.getElementById("knowledgeCategory").value = "";
 
     knowledgeCurrentPage = 1;
@@ -347,69 +439,44 @@ function resetKnowledgeFilters() {
  * 初始化漏洞知识搜索功能
  */
 function initializeKnowledgeSearch() {
-
     const keywordInput = document.getElementById("knowledgeKeyword");
-
     const categorySelect = document.getElementById("knowledgeCategory");
-
     const searchButton = document.getElementById("knowledgeSearchButton");
-
     const resetButton = document.getElementById("knowledgeResetButton");
-
     const prevButton = document.getElementById("knowledgePrevButton");
-
     const nextButton = document.getElementById("knowledgeNextButton");
 
     if (!keywordInput || !categorySelect) {
         return;
     }
 
-    // 点击搜索按钮
     searchButton.addEventListener("click", searchKnowledge);
 
-    // 按 Enter 搜索
     keywordInput.addEventListener("keydown", event => {
-
         if (event.key === "Enter") {
             searchKnowledge();
         }
-
     });
 
-    // 切换分类立即筛选
     categorySelect.addEventListener("change", () => {
-
         knowledgeCurrentPage = 1;
-
         loadVulnerabilities();
-
     });
 
-    // 清空筛选条件
     resetButton.addEventListener("click", resetKnowledgeFilters);
 
-    // 上一页
     prevButton.addEventListener("click", () => {
-
         if (knowledgeCurrentPage > 1) {
-
             knowledgeCurrentPage--;
-
             loadVulnerabilities();
         }
-
     });
 
-    // 下一页
     nextButton.addEventListener("click", () => {
-
         if (knowledgeCurrentPage < knowledgeTotalPages) {
-
             knowledgeCurrentPage++;
-
             loadVulnerabilities();
         }
-
     });
 }
 
@@ -493,32 +560,27 @@ document.getElementById("logoutButton").addEventListener("click", async function
  * 页面初始化
  */
 async function initializeDashboard() {
-
     try {
-
         await loadUser();
+
+        // 初始化实验资源分页
+        initializeExperimentPagination();
 
         // 初始化漏洞知识搜索事件
         initializeKnowledgeSearch();
 
         // 并行加载首页数据
         await Promise.all([
-
             loadExperiments(),
-
             loadKnowledgeCategories(),
-
             loadTasks()
-
         ]);
 
         // 分类加载完成后再加载漏洞知识
         await loadVulnerabilities();
 
     } catch (error) {
-
         console.error("工作台初始化失败：", error);
-
     }
 }
 
