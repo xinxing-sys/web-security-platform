@@ -2,8 +2,10 @@
 package com.websecurity.platform.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.websecurity.platform.entity.Experiment;
 import com.websecurity.platform.entity.SysCategory;
 import com.websecurity.platform.entity.Vulnerability;
+import com.websecurity.platform.mapper.ExperimentMapper;
 import com.websecurity.platform.mapper.SysCategoryMapper;
 import com.websecurity.platform.mapper.VulnerabilityMapper;
 import com.websecurity.platform.service.CategoryService;
@@ -17,12 +19,15 @@ public class CategoryServiceImpl implements CategoryService {
 
     private final SysCategoryMapper categoryMapper;
     private final VulnerabilityMapper vulnerabilityMapper;
+    private final ExperimentMapper experimentMapper;
 
     public CategoryServiceImpl(
             SysCategoryMapper categoryMapper,
-            VulnerabilityMapper vulnerabilityMapper) {
+            VulnerabilityMapper vulnerabilityMapper,
+            ExperimentMapper experimentMapper) {
         this.categoryMapper = categoryMapper;
         this.vulnerabilityMapper = vulnerabilityMapper;
+        this.experimentMapper = experimentMapper;
     }
 
     @Override
@@ -127,14 +132,26 @@ public class CategoryServiceImpl implements CategoryService {
         getById(id);
 
         // 检查是否有漏洞知识正在使用该分类
-        Long count = vulnerabilityMapper.selectCount(
+        Long vulnerabilityCount = vulnerabilityMapper.selectCount(
                 new LambdaQueryWrapper<Vulnerability>()
                         .eq(Vulnerability::getCategoryId, id)
         );
 
-        if (count != null && count > 0) {
+        if (vulnerabilityCount != null && vulnerabilityCount > 0) {
             throw new IllegalArgumentException(
                     "该分类下存在漏洞知识，不能删除，请先处理关联的漏洞知识"
+            );
+        }
+
+        // 检查是否有实验资源正在使用该分类
+        Long experimentCount = experimentMapper.selectCount(
+                new LambdaQueryWrapper<Experiment>()
+                        .eq(Experiment::getCategoryId, id)
+        );
+
+        if (experimentCount != null && experimentCount > 0) {
+            throw new IllegalArgumentException(
+                    "该分类下存在实验资源，不能删除，请先处理关联的实验资源"
             );
         }
 

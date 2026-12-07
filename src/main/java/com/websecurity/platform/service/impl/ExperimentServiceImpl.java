@@ -111,7 +111,7 @@ public class ExperimentServiceImpl implements ExperimentService {
 
         if (experiment.getPlatformType() == null
                 || experiment.getPlatformType().trim().isEmpty()) {
-            experiment.setPlatformType("WEBGOAT");
+            experiment.setPlatformType("DVWA");
         }
 
         experimentMapper.insert(experiment);
