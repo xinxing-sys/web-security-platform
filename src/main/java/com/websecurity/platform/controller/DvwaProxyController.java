@@ -71,6 +71,20 @@ public class DvwaProxyController {
                     "(?i)url\\(\\s*(['\"]?)(.*?)\\1\\s*\\)"
             );
 
+    /**
+     * 匹配 DVWA 左侧导航菜单区域。
+     *
+     * 只匹配 main_menu 和 main_menu_padded，
+     * 不影响 main_body 中的实验内容。
+     */
+    private static final Pattern NAV_MENU_PATTERN =
+            Pattern.compile(
+                    "(?is)(<div\\s+id\\s*=\\s*[\"']main_menu[\"']\\s*>\\s*"
+                            + "<div\\s+id\\s*=\\s*[\"']main_menu_padded[\"']\\s*>).*?"
+                            + "(</div>\\s*</div>)"
+            );
+
+
     private final LabSessionService labSessionService;
     private final DvwaSessionManager dvwaSessionManager;
     private final ExperimentTaskMapper taskMapper;
@@ -312,7 +326,15 @@ public class DvwaProxyController {
                         StandardCharsets.UTF_8
                 );
 
+// 第一步：改写 DVWA 原始 HTML 中的资源路径
                 html = rewriteHtml(html, taskId);
+
+// 第二步：精简左侧导航，只保留三个 XSS 实验
+                html = filterXssNavigation(
+                        html,
+                        taskId,
+                        normalizedPath
+                );
 
                 responseBody = html.getBytes(
                         StandardCharsets.UTF_8
@@ -622,6 +644,99 @@ public class DvwaProxyController {
 
         return result.toString();
     }
+
+    /**
+     * 精简 DVWA 左侧导航菜单。
+     *
+     * 仅保留：
+     * 1. XSS (Reflected)
+     * 2. XSS (Stored)
+     * 3. XSS (DOM)
+     *
+     * 不修改实验主体内容。
+     */
+    private String filterXssNavigation(
+            String html,
+            Long taskId,
+            String normalizedPath) {
+
+        if (html == null || html.isBlank()) {
+            return html;
+        }
+
+        String currentPath = normalizedPath == null
+                ? ""
+                : normalizedPath.toLowerCase(Locale.ROOT);
+
+        // 判断当前访问的是哪一个 XSS 实验
+        String reflectedClass =
+                currentPath.startsWith(
+                        "vulnerabilities/xss_r/"
+                ) ? "selected" : "";
+
+        String storedClass =
+                currentPath.startsWith(
+                        "vulnerabilities/xss_s/"
+                ) ? "selected" : "";
+
+        String domClass =
+                currentPath.startsWith(
+                        "vulnerabilities/xss_d/"
+                ) ? "selected" : "";
+
+        String prefix = "/student/lab/" + taskId;
+
+        // 重新生成只包含三个 XSS 实验的菜单
+        StringBuilder menu = new StringBuilder();
+
+        menu.append("<ul class=\"menuBlocks\">");
+
+        menu.append("<li class=\"")
+                .append(reflectedClass)
+                .append("\">")
+                .append("<a href=\"")
+                .append(prefix)
+                .append("/vulnerabilities/xss_r/\">")
+                .append("XSS (Reflected)")
+                .append("</a></li>");
+
+        menu.append("<li class=\"")
+                .append(storedClass)
+                .append("\">")
+                .append("<a href=\"")
+                .append(prefix)
+                .append("/vulnerabilities/xss_s/\">")
+                .append("XSS (Stored)")
+                .append("</a></li>");
+
+        menu.append("<li class=\"")
+                .append(domClass)
+                .append("\">")
+                .append("<a href=\"")
+                .append(prefix)
+                .append("/vulnerabilities/xss_d/\">")
+                .append("XSS (DOM)")
+                .append("</a></li>");
+
+        menu.append("</ul>");
+
+        // 只替换左侧菜单内部内容
+        Matcher matcher = NAV_MENU_PATTERN.matcher(html);
+
+        if (!matcher.find()) {
+            return html;
+        }
+
+        String replacement =
+                matcher.group(1)
+                        + menu
+                        + matcher.group(2);
+
+        return matcher.replaceFirst(
+                Matcher.quoteReplacement(replacement)
+        );
+    }
+
 
     private String rewriteCss(
             String css,
