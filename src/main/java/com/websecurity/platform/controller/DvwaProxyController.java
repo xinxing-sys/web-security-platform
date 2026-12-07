@@ -167,7 +167,10 @@ public class DvwaProxyController {
 
             validateLabSession(labSession);
 
-            validateXssExperiment(user.getId(), taskId);
+            Experiment experiment = validateExperimentForProxy(
+                    user.getId(),
+                    taskId
+            );
 
             DvwaSession dvwaSession =
                     dvwaSessionManager.getSession(taskId);
@@ -208,12 +211,12 @@ public class DvwaProxyController {
                         .header(
                                 HttpHeaders.LOCATION,
                                 "/student/lab/" + taskId
-                                        + "/vulnerabilities/xss_r/"
+                                        + "/" + experiment.getLessonCode()
                         )
                         .build();
             }
 
-            if (!isAllowedPath(normalizedPath)) {
+            if (!isAllowedPath(normalizedPath,experiment.getLessonCode())) {
                 return textResponse(
                         HttpStatus.FORBIDDEN,
                         "当前实验不允许访问该DVWA路径。"
@@ -330,11 +333,14 @@ public class DvwaProxyController {
                 html = rewriteHtml(html, taskId);
 
 // 第二步：精简左侧导航，只保留三个 XSS 实验
-                html = filterXssNavigation(
+                html = filterExperimentNavigation(
                         html,
                         taskId,
-                        normalizedPath
+                        normalizedPath,
+                        experiment
                 );
+                // 第三步：统一注入实验页面样式
+                html = enhanceDvwaHtml(html);
 
                 responseBody = html.getBytes(
                         StandardCharsets.UTF_8
@@ -357,9 +363,7 @@ public class DvwaProxyController {
                 css = rewriteCss(css, taskId);
 
                 // 第二步：只对 DVWA 主样式表进行页面美化
-                if ("dvwa/css/main.css".equalsIgnoreCase(normalizedPath)) {
-                    css = enhanceDvwaStyle(css);
-                }
+
 
                 responseBody = css.getBytes(
                         StandardCharsets.UTF_8
@@ -464,7 +468,14 @@ public class DvwaProxyController {
      * 根据当前学生的任务查询实验资源。
      * 只有名称或lessonCode标识为XSS的实验才允许使用此代理。
      */
-    private void validateXssExperiment(
+
+    /**
+     * 校验当前学生任务对应的 DVWA 实验。
+     *
+     * 不再根据实验名称判断是否为 XSS，
+     * 而是根据实验配置中的 platformType 和 lessonCode 判断。
+     */
+    private Experiment validateExperimentForProxy(
             Long userId,
             Long taskId) {
 
@@ -480,10 +491,9 @@ public class DvwaProxyController {
             );
         }
 
-        Experiment experiment =
-                experimentMapper.selectById(
-                        task.getExperimentId()
-                );
+        Experiment experiment = experimentMapper.selectById(
+                task.getExperimentId()
+        );
 
         if (experiment == null) {
             throw new IllegalArgumentException(
@@ -491,26 +501,64 @@ public class DvwaProxyController {
             );
         }
 
-        String name = experiment.getName() == null
-                ? ""
-                : experiment.getName();
-
-        String lessonCode = experiment.getLessonCode() == null
-                ? ""
-                : experiment.getLessonCode();
-
-        boolean isXss =
-                name.toLowerCase(Locale.ROOT).contains("xss")
-                        || name.contains("跨站脚本")
-                        || lessonCode.toLowerCase(Locale.ROOT)
-                        .contains("xss");
-
-        if (!isXss) {
+        if (experiment.getStatus() == null
+                || experiment.getStatus() != 1) {
             throw new IllegalArgumentException(
-                    "当前代理仅开放XSS实验。"
+                    "当前实验已停用，不能访问靶场。"
             );
         }
+
+        if (!"DVWA".equalsIgnoreCase(
+                experiment.getPlatformType() == null
+                        ? ""
+                        : experiment.getPlatformType().trim())) {
+
+            throw new IllegalArgumentException(
+                    "当前实验尚未配置为 DVWA 靶场。"
+            );
+        }
+
+        // 必须配置一个明确的 DVWA 漏洞目录
+        normalizeLessonCode(experiment.getLessonCode());
+
+        return experiment;
     }
+
+    /**
+     * 校验并规范化 DVWA 实验路径。
+     *
+     * 仅允许 vulnerabilities 下的一级漏洞目录，
+     * 例如 vulnerabilities/sqli/、vulnerabilities/xss_r/。
+     */
+    private String normalizeLessonCode(String lessonCode) {
+
+        if (lessonCode == null || lessonCode.isBlank()) {
+            throw new IllegalArgumentException(
+                    "当前实验尚未配置 DVWA 实验路径，请联系管理员。"
+            );
+        }
+
+        String value = lessonCode.trim().toLowerCase(Locale.ROOT);
+
+        while (value.startsWith("/")) {
+            value = value.substring(1);
+        }
+
+        if (!value.endsWith("/")) {
+            value += "/";
+        }
+
+        if (!value.matches(
+                "^vulnerabilities/[a-z0-9_-]+/$"
+        )) {
+            throw new IllegalArgumentException(
+                    "DVWA 实验路径格式不正确，应填写 vulnerabilities/漏洞目录/。"
+            );
+        }
+
+        return value;
+    }
+
 
     private String normalizePath(String path) {
 
@@ -545,33 +593,50 @@ public class DvwaProxyController {
      * 3. DOM型XSS
      * 4. DVWA必要公共静态资源
      */
-    private boolean isAllowedPath(String path) {
+    /**
+     * DVWA 通用实验路径白名单。
+     *
+     * 漏洞页面：
+     * 只允许当前实验 lessonCode 对应的目录及其子路径。
+     *
+     * 公共资源：
+     * 允许 DVWA 页面运行所需的 CSS、JS、图片和 favicon。
+     *
+     * 不允许学生通过代理访问其他漏洞目录。
+     */
+    private boolean isAllowedPath(
+            String path,
+            String lessonCode) {
+
+        if (path == null || path.isBlank()) {
+            return false;
+        }
 
         String value = path.toLowerCase(Locale.ROOT);
+
+        String allowedLessonCode =
+                normalizeLessonCode(lessonCode);
 
         if (BLOCKED_PATHS.contains(value)) {
             return false;
         }
 
-        if (value.startsWith("config/")
-                || value.startsWith("database/")
-                || value.startsWith("external/")
-                || value.startsWith("vulnerabilities/")) {
-
-            return value.startsWith(
-                    "vulnerabilities/xss_r/"
-            ) || value.startsWith(
-                    "vulnerabilities/xss_s/"
-            ) || value.startsWith(
-                    "vulnerabilities/xss_d/"
-            );
+        // 当前实验对应的漏洞目录
+        if (value.equals(
+                allowedLessonCode.substring(
+                        0,
+                        allowedLessonCode.length() - 1
+                )
+        ) || value.startsWith(allowedLessonCode)) {
+            return true;
         }
 
+        // DVWA 公共静态资源
         return value.startsWith("dvwa/css/")
                 || value.startsWith("dvwa/js/")
                 || value.startsWith("dvwa/images/")
-                || value.startsWith("favicon")
-                || value.equals("favicon.ico");
+                || value.equals("favicon.ico")
+                || value.startsWith("favicon");
     }
 
     private String rewriteLocation(
@@ -661,72 +726,54 @@ public class DvwaProxyController {
      *
      * 不修改实验主体内容。
      */
-    private String filterXssNavigation(
+    /**
+     * 根据当前实验配置动态生成左侧导航。
+     *
+     * 所有 DVWA 实验共用此方法，
+     * 不再固定显示三个 XSS 菜单。
+     */
+    private String filterExperimentNavigation(
             String html,
             Long taskId,
-            String normalizedPath) {
+            String normalizedPath,
+            Experiment experiment) {
 
         if (html == null || html.isBlank()) {
             return html;
         }
 
+        String lessonCode =
+                normalizeLessonCode(experiment.getLessonCode());
+
         String currentPath = normalizedPath == null
                 ? ""
                 : normalizedPath.toLowerCase(Locale.ROOT);
 
-        // 判断当前访问的是哪一个 XSS 实验
-        String reflectedClass =
-                currentPath.startsWith(
-                        "vulnerabilities/xss_r/"
-                ) ? "selected" : "";
+        String menuPath = "/student/lab/"
+                + taskId
+                + "/"
+                + lessonCode;
 
-        String storedClass =
-                currentPath.startsWith(
-                        "vulnerabilities/xss_s/"
-                ) ? "selected" : "";
+        String experimentName = escapeHtml(
+                experiment.getName() == null
+                        ? "当前实验"
+                        : experiment.getName()
+        );
 
-        String domClass =
-                currentPath.startsWith(
-                        "vulnerabilities/xss_d/"
-                ) ? "selected" : "";
-
-        String prefix = "/student/lab/" + taskId;
-
-        // 重新生成只包含三个 XSS 实验的菜单
         StringBuilder menu = new StringBuilder();
 
         menu.append("<ul class=\"menuBlocks\">");
 
-        menu.append("<li class=\"")
-                .append(reflectedClass)
-                .append("\">")
+        menu.append("<li class=\"selected\">")
                 .append("<a href=\"")
-                .append(prefix)
-                .append("/vulnerabilities/xss_r/\">")
-                .append("XSS (Reflected)")
-                .append("</a></li>");
-
-        menu.append("<li class=\"")
-                .append(storedClass)
+                .append(menuPath)
                 .append("\">")
-                .append("<a href=\"")
-                .append(prefix)
-                .append("/vulnerabilities/xss_s/\">")
-                .append("XSS (Stored)")
-                .append("</a></li>");
-
-        menu.append("<li class=\"")
-                .append(domClass)
-                .append("\">")
-                .append("<a href=\"")
-                .append(prefix)
-                .append("/vulnerabilities/xss_d/\">")
-                .append("XSS (DOM)")
-                .append("</a></li>");
+                .append(experimentName)
+                .append("</a>")
+                .append("</li>");
 
         menu.append("</ul>");
 
-        // 只替换左侧菜单内部内容
         Matcher matcher = NAV_MENU_PATTERN.matcher(html);
 
         if (!matcher.find()) {
@@ -740,6 +787,308 @@ public class DvwaProxyController {
 
         return matcher.replaceFirst(
                 Matcher.quoteReplacement(replacement)
+        );
+    }
+
+    /**
+     * HTML 文本转义，避免实验名称破坏导航 HTML。
+     */
+    private String escapeHtml(String value) {
+
+        if (value == null) {
+            return "";
+        }
+
+        return value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
+    }
+
+
+
+    /**
+     * 统一美化所有经过 DVWA 代理的实验页面。
+     *
+     * 直接向 HTML 的 head 中注入 CSS，
+     * 不依赖外部 main.css 的请求路径。
+     */
+    private String enhanceDvwaHtml(String html) {
+
+        if (html == null || html.isBlank()) {
+            return html;
+        }
+
+        String style = """
+            <style id="platform-dvwa-theme">
+
+            /* ===== 页面整体 ===== */
+
+            body.home {
+                background: #f3f6fb !important;
+                color: #263449 !important;
+                font-family: "Microsoft YaHei", Arial, sans-serif !important;
+                font-size: 14px !important;
+                min-width: 0 !important;
+            }
+
+            /* 隐藏 DVWA 顶部 Logo */
+            #header {
+                display: none !important;
+            }
+
+            /* 隐藏 DVWA 底部页脚 */
+            #footer {
+                display: none !important;
+            }
+
+            /* ===== 页面容器 ===== */
+
+            #container {
+                width: calc(100% - 48px) !important;
+                max-width: 1180px !important;
+                min-width: 0 !important;
+                height: auto !important;
+                margin: 28px auto !important;
+                padding: 0 !important;
+                background: transparent !important;
+                font-size: 14px !important;
+            }
+
+            /* ===== 左侧导航 ===== */
+
+            #main_menu {
+                float: left !important;
+                width: 220px !important;
+                height: auto !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: transparent !important;
+            }
+
+            #main_menu_padded {
+                padding: 0 !important;
+            }
+
+            #main_menu ul.menuBlocks {
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+
+            #main_menu li {
+                list-style: none !important;
+                margin: 0 0 12px 0 !important;
+                padding: 0 !important;
+                border: 1px solid #e2e8f0 !important;
+                border-radius: 9px !important;
+                background: #ffffff !important;
+                overflow: hidden !important;
+                transition: all .2s ease !important;
+            }
+
+            #main_menu li a {
+                display: block !important;
+                padding: 15px 17px !important;
+                color: #475569 !important;
+                font-size: 14px !important;
+                font-weight: 600 !important;
+                text-decoration: none !important;
+            }
+
+            #main_menu li:hover {
+                background: #f0fdf4 !important;
+                border-color: #86c995 !important;
+            }
+
+            #main_menu li.selected {
+                background: #eaf7ed !important;
+                border-color: #70b982 !important;
+            }
+
+            #main_menu li.selected a {
+                color: #23834a !important;
+            }
+
+            /* ===== 实验内容区域 ===== */
+
+            #main_body {
+                float: none !important;
+                width: auto !important;
+                min-height: 480px !important;
+                margin-left: 244px !important;
+                padding: 30px 34px !important;
+                background: #ffffff !important;
+                border: 1px solid #e8edf4 !important;
+                border-radius: 12px !important;
+                box-shadow: 0 3px 14px rgba(31,45,61,.04) !important;
+                box-sizing: border-box !important;
+                font-size: 14px !important;
+                line-height: 1.7 !important;
+            }
+
+            #main_body h1 {
+                margin: 0 0 22px 0 !important;
+                color: #263449 !important;
+                font-size: 25px !important;
+                font-weight: 700 !important;
+                line-height: 1.4 !important;
+            }
+
+            #main_body h2 {
+                margin: 24px 0 14px !important;
+                color: #334155 !important;
+                font-size: 20px !important;
+            }
+
+            #main_body h3 {
+                color: #475569 !important;
+            }
+
+            /* ===== 实验操作区域 ===== */
+
+            #main_body .vulnerable_code_area {
+                padding: 22px !important;
+                margin: 18px 0 24px !important;
+                background: #f8fafc !important;
+                border: 1px solid #e2e8f0 !important;
+                border-radius: 9px !important;
+                box-sizing: border-box !important;
+            }
+
+            #main_body input[type="text"],
+            #main_body input[type="password"],
+            #main_body textarea,
+            #main_body select {
+                max-width: 100% !important;
+                padding: 9px 12px !important;
+                border: 1px solid #cbd5e1 !important;
+                border-radius: 6px !important;
+                background: #ffffff !important;
+                color: #334155 !important;
+                box-sizing: border-box !important;
+            }
+
+            #main_body input:focus,
+            #main_body textarea:focus,
+            #main_body select:focus {
+                border-color: #70b982 !important;
+                box-shadow: 0 0 0 3px rgba(70,160,95,.12) !important;
+                outline: none !important;
+            }
+
+            #main_body input[type="submit"],
+            #main_body input[type="button"],
+            #main_body button {
+                padding: 9px 17px !important;
+                border: 1px solid #32965a !important;
+                border-radius: 6px !important;
+                background: #32965a !important;
+                color: #ffffff !important;
+                font-weight: 600 !important;
+                cursor: pointer !important;
+            }
+
+            #main_body input[type="submit"]:hover,
+            #main_body input[type="button"]:hover,
+            #main_body button:hover {
+                background: #267b48 !important;
+            }
+
+            #main_body a {
+                color: #32965a !important;
+            }
+
+            #main_body img {
+                max-width: 100% !important;
+                height: auto !important;
+            }
+
+            #main_body pre {
+                max-width: 100% !important;
+                overflow-x: auto !important;
+            }
+
+            /* ===== 隐藏左下角环境信息 ===== */
+
+            #system_info {
+                display: block !important;
+                clear: both !important;
+                min-height: 0 !important;
+                padding: 12px 0 0 !important;
+                margin: 0 0 0 244px !important;
+                background: transparent !important;
+                text-align: right !important;
+            }
+
+            #system_info > div[align="left"] {
+                display: none !important;
+            }
+
+            #system_info input {
+                margin-left: 8px !important;
+                border-radius: 6px !important;
+            }
+
+            /* ===== 小屏幕适配 ===== */
+
+            @media screen and (max-width: 760px) {
+
+                #container {
+                    width: calc(100% - 24px) !important;
+                    margin: 12px auto !important;
+                }
+
+                #main_menu {
+                    float: none !important;
+                    width: 100% !important;
+                    margin-bottom: 16px !important;
+                }
+
+                #main_menu li {
+                    margin-bottom: 7px !important;
+                }
+
+                #main_body {
+                    width: 100% !important;
+                    margin-left: 0 !important;
+                    min-height: 350px !important;
+                    padding: 20px 16px !important;
+                }
+
+                #main_body h1 {
+                    font-size: 21px !important;
+                }
+
+                #system_info {
+                    margin-left: 0 !important;
+                }
+            }
+
+            </style>
+            """;
+
+        // 防止重复注入
+        if (html.contains("id=\"platform-dvwa-theme\"")) {
+            return html;
+        }
+
+        // 在 head 结束标签前注入样式
+        Pattern headPattern = Pattern.compile(
+                "(?i)</head>"
+        );
+
+        Matcher matcher = headPattern.matcher(html);
+
+        if (!matcher.find()) {
+            return html;
+        }
+
+        return matcher.replaceFirst(
+                Matcher.quoteReplacement(
+                        style + "</head>"
+                )
         );
     }
 
