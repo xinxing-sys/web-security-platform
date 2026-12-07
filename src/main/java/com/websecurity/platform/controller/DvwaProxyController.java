@@ -353,7 +353,13 @@ public class DvwaProxyController {
                         StandardCharsets.UTF_8
                 );
 
+                // 第一步：重写 DVWA 原始 CSS 资源路径
                 css = rewriteCss(css, taskId);
+
+                // 第二步：只对 DVWA 主样式表进行页面美化
+                if ("dvwa/css/main.css".equalsIgnoreCase(normalizedPath)) {
+                    css = enhanceDvwaStyle(css);
+                }
 
                 responseBody = css.getBytes(
                         StandardCharsets.UTF_8
@@ -735,6 +741,300 @@ public class DvwaProxyController {
         return matcher.replaceFirst(
                 Matcher.quoteReplacement(replacement)
         );
+    }
+
+
+    /**
+     * 优化 DVWA 实验页面的整体布局。
+     *
+     * 调整内容：
+     * 1. 隐藏顶部 Logo 区域。
+     * 2. 隐藏底部页脚。
+     * 3. 隐藏左下角用户及环境信息。
+     * 4. 保留 View Source 和 View Help 按钮。
+     * 5. 优化左侧实验导航。
+     * 6. 优化右侧实验主体布局。
+     * 7. 统一页面颜色、字体、表单和按钮。
+     *
+     * 仅通过追加 CSS 实现，不修改 DVWA 原始文件。
+     */
+    private String enhanceDvwaStyle(String css) {
+
+        StringBuilder style = new StringBuilder();
+
+        style.append("\n\n");
+
+        style.append("/* ===== Java Web 平台 DVWA 页面优化 ===== */\n");
+
+        // 页面整体背景
+        style.append("""
+            body.home {
+                background: #f3f6fb !important;
+                color: #263449 !important;
+                font-family: "Microsoft YaHei", Arial, sans-serif !important;
+                font-size: 14px !important;
+                min-width: 0 !important;
+            }
+
+            /* 隐藏顶部 Logo */
+            #header {
+                display: none !important;
+            }
+
+            /* 隐藏底部 DVWA 页脚 */
+            #footer {
+                display: none !important;
+            }
+
+            /* 页面主体容器 */
+            #container {
+                width: calc(100% - 48px) !important;
+                max-width: 1180px !important;
+                min-width: 0 !important;
+                height: auto !important;
+                margin: 28px auto !important;
+                padding: 0 !important;
+                background: transparent !important;
+                font-size: 14px !important;
+            }
+
+            /* 左侧实验导航 */
+            #main_menu {
+                float: left !important;
+                width: 220px !important;
+                height: auto !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: transparent !important;
+            }
+
+            #main_menu_padded {
+                padding: 0 !important;
+            }
+
+            #main_menu ul.menuBlocks {
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+
+            #main_menu li {
+                list-style: none !important;
+                margin: 0 0 12px 0 !important;
+                padding: 0 !important;
+                border: 1px solid #e2e8f0 !important;
+                border-radius: 9px !important;
+                background: #ffffff !important;
+                overflow: hidden !important;
+                transition: all .2s ease !important;
+            }
+
+            #main_menu li a {
+                display: block !important;
+                padding: 15px 17px !important;
+                color: #475569 !important;
+                font-size: 14px !important;
+                font-weight: 600 !important;
+                text-decoration: none !important;
+            }
+
+            #main_menu li:hover {
+                background: #f0fdf4 !important;
+                border-color: #86c995 !important;
+            }
+
+            #main_menu li.selected {
+                background: #eaf7ed !important;
+                border-color: #70b982 !important;
+            }
+
+            #main_menu li.selected a {
+                color: #23834a !important;
+            }
+
+            /* 右侧实验主体 */
+            #main_body {
+                float: none !important;
+                width: auto !important;
+                min-height: 480px !important;
+                margin-left: 244px !important;
+                padding: 30px 34px !important;
+                background: #ffffff !important;
+                border: 1px solid #e8edf4 !important;
+                border-radius: 12px !important;
+                box-shadow: 0 3px 14px rgba(31, 45, 61, .04) !important;
+                box-sizing: border-box !important;
+                font-size: 14px !important;
+                line-height: 1.7 !important;
+            }
+
+            /* 实验标题 */
+            #main_body h1 {
+                margin: 0 0 22px 0 !important;
+                color: #263449 !important;
+                font-size: 25px !important;
+                font-weight: 700 !important;
+                line-height: 1.4 !important;
+            }
+
+            #main_body h2 {
+                margin: 24px 0 14px !important;
+                color: #334155 !important;
+                font-size: 20px !important;
+            }
+
+            #main_body h3 {
+                color: #475569 !important;
+            }
+
+            /* 漏洞实验操作区域 */
+            #main_body .vulnerable_code_area {
+                padding: 22px !important;
+                margin: 18px 0 24px !important;
+                background: #f8fafc !important;
+                border: 1px solid #e2e8f0 !important;
+                border-radius: 9px !important;
+                box-sizing: border-box !important;
+            }
+
+            /* 输入框 */
+            #main_body input[type="text"],
+            #main_body input[type="password"],
+            #main_body textarea,
+            #main_body select {
+                max-width: 100% !important;
+                padding: 9px 12px !important;
+                border: 1px solid #cbd5e1 !important;
+                border-radius: 6px !important;
+                background: #ffffff !important;
+                color: #334155 !important;
+                outline: none !important;
+                box-sizing: border-box !important;
+            }
+
+            #main_body input:focus,
+            #main_body textarea:focus,
+            #main_body select:focus {
+                border-color: #70b982 !important;
+                box-shadow: 0 0 0 3px rgba(70, 160, 95, .12) !important;
+            }
+
+            /* 按钮 */
+            #main_body input[type="submit"],
+            #main_body input[type="button"],
+            #main_body button {
+                padding: 9px 17px !important;
+                border: 1px solid #32965a !important;
+                border-radius: 6px !important;
+                background: #32965a !important;
+                color: #ffffff !important;
+                font-weight: 600 !important;
+                cursor: pointer !important;
+                transition: all .2s ease !important;
+            }
+
+            #main_body input[type="submit"]:hover,
+            #main_body input[type="button"]:hover,
+            #main_body button:hover {
+                background: #267b48 !important;
+            }
+
+            /* 实验说明和链接 */
+            #main_body a {
+                color: #32965a !important;
+                text-decoration: none !important;
+            }
+
+            #main_body a:hover {
+                text-decoration: underline !important;
+            }
+
+            /* 隐藏左下角用户及环境信息，保留右侧功能按钮 */
+            #system_info {
+                display: block !important;
+                clear: both !important;
+                height: auto !important;
+                min-height: 0 !important;
+                padding: 12px 0 0 !important;
+                margin: 0 0 0 244px !important;
+                background: transparent !important;
+                text-align: right !important;
+            }
+
+            #system_info > div[align="left"] {
+                display: none !important;
+            }
+
+            #system_info input {
+                margin-left: 8px !important;
+                border-radius: 6px !important;
+            }
+
+            /* 清除浮动 */
+            .clear {
+                clear: both !important;
+            }
+
+            /* 消息提示 */
+            #main_body .message {
+                width: auto !important;
+                max-width: 100% !important;
+                padding: 12px 15px !important;
+                border-radius: 7px !important;
+                box-sizing: border-box !important;
+            }
+
+            /* 图片和代码块适配 */
+            #main_body img {
+                max-width: 100% !important;
+                height: auto !important;
+            }
+
+            #main_body pre {
+                max-width: 100% !important;
+                overflow-x: auto !important;
+            }
+
+            /* 小屏幕适配 */
+            @media screen and (max-width: 760px) {
+                #container {
+                    width: calc(100% - 24px) !important;
+                    margin: 12px auto !important;
+                }
+
+                #main_menu {
+                    float: none !important;
+                    width: 100% !important;
+                    margin-bottom: 16px !important;
+                }
+
+                #main_menu li {
+                    margin-bottom: 7px !important;
+                }
+
+                #main_menu li a {
+                    padding: 11px 14px !important;
+                }
+
+                #main_body {
+                    margin-left: 0 !important;
+                    width: 100% !important;
+                    min-height: 350px !important;
+                    padding: 20px 16px !important;
+                }
+
+                #main_body h1 {
+                    font-size: 21px !important;
+                }
+
+                #system_info {
+                    margin-left: 0 !important;
+                }
+            }
+
+            /* ===== DVWA 页面优化结束 ===== */
+            """);
+
+        return css + style;
     }
 
 
