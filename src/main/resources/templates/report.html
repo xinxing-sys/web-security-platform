@@ -18,7 +18,7 @@
 
     <main>
         <h2>实验报告提交</h2>
-        <p>请认真填写实验报告，完成后提交给教师审核。</p>
+        <p>请认真填写实验报告，可以在提交报告时同时选择实验附件。</p>
 
         <section>
             <h3>实验信息</h3>
@@ -31,6 +31,7 @@
             <h3>实验报告</h3>
 
             <div id="reportForm">
+
                 <div class="form-group">
                     <label for="reportContent">实验报告内容</label>
                     <textarea
@@ -40,11 +41,35 @@
                     ></textarea>
                 </div>
 
+                <!-- 新增：提交报告前选择附件 -->
+                <div class="form-group">
+                    <label for="reportAttachment">
+                        实验报告附件（选填）
+                    </label>
+
+                    <input
+                            type="file"
+                            id="reportAttachment"
+                            class="attachment-input"
+                            accept=".pdf,.png,.jpg,.jpeg,.docx,.txt"
+                    >
+
+                    <p class="form-tip">
+                        支持 PDF、PNG、JPG、JPEG、DOCX、TXT 格式，
+                        单个文件最大 10 MB。可以不上传附件。
+                    </p>
+
+                    <p id="selectedFileName" class="form-tip">
+                        尚未选择附件
+                    </p>
+                </div>
+
                 <div id="submitMessage" class="submit-message"></div>
 
                 <button type="button" id="submitReportButton">
                     提交实验报告
                 </button>
+
             </div>
 
             <p id="reportFormTip" class="form-tip"></p>
@@ -66,4 +91,5 @@
 
 <script src="/js/report.js"></script>
 
+</body>
 </html>

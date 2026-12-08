@@ -6,13 +6,24 @@
  * 1. 加载任务和实验信息
  * 2. 加载历史提交记录
  * 3. 填写并提交实验报告
- * 4. 上传和替换实验报告附件
- * 5. 下载实验报告附件
+ * 4. 提交报告时可同时选择附件
+ * 5. 自动上传提交时选择的附件
+ * 6. 上传和替换历史报告附件
+ * 7. 下载实验报告附件
  */
 
 const reportTaskId = window.taskId;
 
 let currentTask = null;
+
+const allowedExtensions = [
+    "pdf",
+    "png",
+    "jpg",
+    "jpeg",
+    "docx",
+    "txt"
+];
 
 /**
  * 任务状态映射
@@ -34,7 +45,7 @@ const reviewStatusMap = {
 };
 
 /**
- * HTML 转义，防止 XSS
+ * HTML 转义
  */
 function escapeHtml(value) {
     return String(value ?? "")
@@ -98,6 +109,30 @@ async function apiRequest(url, options = {}) {
 }
 
 /**
+ * 验证附件格式和大小
+ */
+function validateAttachment(file) {
+    if (!file) {
+        return null;
+    }
+
+    const extension = file.name
+        .split(".")
+        .pop()
+        .toLowerCase();
+
+    if (!allowedExtensions.includes(extension)) {
+        return "附件格式不正确，仅支持 PDF、PNG、JPG、JPEG、DOCX、TXT。";
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+        return "附件大小不能超过 10 MB。";
+    }
+
+    return null;
+}
+
+/**
  * 显示任务状态及报告填写区域
  */
 function renderTaskStatus() {
@@ -114,20 +149,25 @@ function renderTaskStatus() {
 
     if (currentTask.status === "IN_PROGRESS") {
         form.style.display = "block";
+
         tip.textContent =
-            "请认真填写实验报告，提交后将进入教师审核流程。";
+            "请填写实验报告，可以同时选择附件，提交后将进入教师审核流程。";
+
     } else {
         form.style.display = "none";
 
         if (currentTask.status === "CLAIMED") {
             tip.textContent =
                 "请先前往实验详情页面启动实验，再提交实验报告。";
+
         } else if (currentTask.status === "SUBMITTED") {
             tip.textContent =
                 "报告已提交，请等待教师审核。";
+
         } else if (currentTask.status === "COMPLETED") {
             tip.textContent =
                 "该实验任务已经完成。";
+
         } else {
             tip.textContent =
                 "当前任务状态不允许提交报告。";
@@ -187,7 +227,6 @@ function renderSubmissionHistory(submissions) {
                 ? "暂未评分"
                 : `${escapeHtml(item.score)} 分`;
 
-        // 已上传附件时显示下载链接
         const attachmentHtml = item.attachmentPath
             ? `
                 <a
@@ -203,7 +242,7 @@ function renderSubmissionHistory(submissions) {
                 </span>
             `;
 
-        // 只有待审核报告允许上传或替换附件
+        // 待审核报告允许上传或替换附件
         const uploadHtml = item.reviewStatus === "PENDING"
             ? `
                 <div class="attachment-upload-area">
@@ -282,54 +321,40 @@ async function loadSubmissionHistory() {
 
 /**
  * 上传实验报告附件
+ *
+ * submissionId：报告记录ID
+ * file：附件文件
+ * button：历史记录中的上传按钮，可为空
+ * reloadHistory：是否重新加载历史记录
  */
 async function uploadSubmissionAttachment(
     submissionId,
     file,
-    button
+    button = null,
+    reloadHistory = true
 ) {
     if (!file) {
-        alert("请先选择需要上传的附件。");
-        return;
+        throw new Error("请先选择需要上传的附件。");
     }
 
-    // 允许的附件格式
-    const allowedExtensions = [
-        "pdf",
-        "png",
-        "jpg",
-        "jpeg",
-        "docx",
-        "txt"
-    ];
+    const validationMessage = validateAttachment(file);
 
-    const extension = file.name
-        .split(".")
-        .pop()
-        .toLowerCase();
-
-    if (!allowedExtensions.includes(extension)) {
-        alert(
-            "文件格式不正确，仅支持 PDF、PNG、JPG、JPEG、DOCX、TXT。"
-        );
-        return;
-    }
-
-    // 最大 10 MB
-    if (file.size > 10 * 1024 * 1024) {
-        alert("附件大小不能超过 10 MB。");
-        return;
+    if (validationMessage) {
+        throw new Error(validationMessage);
     }
 
     const formData = new FormData();
 
-    // 后端 MultipartFile 参数字段名称为 file
     formData.append("file", file);
 
-    const originalText = button.textContent;
+    const originalText = button
+        ? button.textContent
+        : "";
 
-    button.disabled = true;
-    button.textContent = "正在上传...";
+    if (button) {
+        button.disabled = true;
+        button.textContent = "正在上传...";
+    }
 
     try {
         await apiRequest(
@@ -340,21 +365,17 @@ async function uploadSubmissionAttachment(
             }
         );
 
-        alert("附件上传成功！");
+        if (reloadHistory) {
+            await loadSubmissionHistory();
+        }
 
-        // 重新加载历史记录
-        await loadSubmissionHistory();
-
-    } catch (error) {
-        console.error("附件上传失败：", error);
-
-        alert(
-            error.message || "附件上传失败，请稍后重试。"
-        );
+        return true;
 
     } finally {
-        button.disabled = false;
-        button.textContent = originalText;
+        if (button) {
+            button.disabled = false;
+            button.textContent = originalText;
+        }
     }
 }
 
@@ -373,15 +394,31 @@ function showSubmitMessage(message, isError = false) {
 
 /**
  * 提交实验报告
+ *
+ * 流程：
+ * 1. 检查报告内容
+ * 2. 检查附件
+ * 3. 创建报告记录
+ * 4. 获取新报告ID
+ * 5. 自动上传提交前选择的附件
+ * 6. 刷新历史记录
  */
 async function submitReport() {
     const contentElement =
         document.getElementById("reportContent");
 
+    const attachmentElement =
+        document.getElementById("reportAttachment");
+
     const button =
         document.getElementById("submitReportButton");
 
     const content = contentElement.value.trim();
+
+    const file = attachmentElement.files &&
+        attachmentElement.files.length > 0
+        ? attachmentElement.files[0]
+        : null;
 
     if (!content) {
         showSubmitMessage("请先填写实验报告内容。", true);
@@ -397,8 +434,18 @@ async function submitReport() {
         return;
     }
 
+    // 提交前验证附件
+    const validationMessage = validateAttachment(file);
+
+    if (validationMessage) {
+        showSubmitMessage(validationMessage, true);
+        return;
+    }
+
     const confirmed = window.confirm(
-        "确定提交这份实验报告吗？"
+        file
+            ? "确定提交实验报告并上传所选附件吗？"
+            : "确定提交这份实验报告吗？"
     );
 
     if (!confirmed) {
@@ -409,7 +456,8 @@ async function submitReport() {
     button.textContent = "正在提交...";
 
     try {
-        await apiRequest(
+        // 第一步：先创建实验报告记录
+        const submission = await apiRequest(
             `/api/tasks/${reportTaskId}/submit`,
             {
                 method: "POST",
@@ -422,18 +470,57 @@ async function submitReport() {
             }
         );
 
-        showSubmitMessage(
-            "实验报告提交成功，已进入教师审核流程。"
-        );
-
-        contentElement.value = "";
+        if (!submission || !submission.id) {
+            throw new Error(
+                "报告已提交，但服务器未返回报告编号，无法自动上传附件。"
+            );
+        }
 
         // 更新本地任务状态
         currentTask.status = "SUBMITTED";
 
         renderTaskStatus();
 
-        // 重新加载历史报告
+        contentElement.value = "";
+
+        // 第二步：如果选择了附件，自动上传
+        if (file) {
+            try {
+                await uploadSubmissionAttachment(
+                    submission.id,
+                    file,
+                    null,
+                    false
+                );
+
+                showSubmitMessage(
+                    "实验报告和附件均已提交成功，已进入教师审核流程。"
+                );
+
+            } catch (uploadError) {
+                console.error("附件自动上传失败：", uploadError);
+
+                showSubmitMessage(
+                    "实验报告已提交，但附件上传失败：" +
+                    uploadError.message +
+                    "。你可以在下方历史记录中重新上传附件。",
+                    true
+                );
+            }
+
+        } else {
+            showSubmitMessage(
+                "实验报告提交成功，已进入教师审核流程。"
+            );
+        }
+
+        // 清空文件选择框
+        attachmentElement.value = "";
+
+        document.getElementById("selectedFileName").textContent =
+            "尚未选择附件";
+
+        // 第三步：刷新历史记录
         await loadSubmissionHistory();
 
     } catch (error) {
@@ -453,7 +540,7 @@ async function submitReport() {
 /**
  * 绑定附件上传事件
  *
- * 使用事件委托，因为历史报告内容是动态生成的。
+ * 历史报告中的附件上传、替换功能继续保留。
  */
 function bindAttachmentUploadEvents() {
     const container =
@@ -483,11 +570,58 @@ function bindAttachmentUploadEvents() {
             return;
         }
 
-        await uploadSubmissionAttachment(
-            submissionId,
-            fileInput.files[0],
-            button
-        );
+        try {
+            await uploadSubmissionAttachment(
+                submissionId,
+                fileInput.files[0],
+                button
+            );
+
+            alert("附件上传成功！");
+
+        } catch (error) {
+            console.error("附件上传失败：", error);
+
+            alert(
+                error.message || "附件上传失败，请稍后重试。"
+            );
+        }
+    });
+}
+
+/**
+ * 绑定提交前附件选择事件
+ */
+function bindReportAttachmentEvents() {
+    const attachmentElement =
+        document.getElementById("reportAttachment");
+
+    const fileNameElement =
+        document.getElementById("selectedFileName");
+
+    attachmentElement.addEventListener("change", function() {
+        const file = attachmentElement.files &&
+            attachmentElement.files.length > 0
+            ? attachmentElement.files[0]
+            : null;
+
+        if (!file) {
+            fileNameElement.textContent = "尚未选择附件";
+            return;
+        }
+
+        const validationMessage = validateAttachment(file);
+
+        if (validationMessage) {
+            fileNameElement.textContent = validationMessage;
+            fileNameElement.style.color = "#dc2626";
+            return;
+        }
+
+        fileNameElement.textContent =
+            `已选择附件：${file.name}`;
+
+        fileNameElement.style.color = "#16a34a";
     });
 }
 
@@ -519,7 +653,10 @@ async function initReportPage() {
     document.getElementById("submitReportButton")
         .addEventListener("click", submitReport);
 
-    // 绑定附件上传按钮事件
+    // 绑定提交前附件选择事件
+    bindReportAttachmentEvents();
+
+    // 绑定历史记录中的附件上传事件
     bindAttachmentUploadEvents();
 
     try {
