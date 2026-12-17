@@ -16,6 +16,12 @@ public class Experiment {
     @TableField("category_id")
     private Long categoryId;
 
+    /**
+     * 关联通用靶场配置ID
+     */
+    @TableField("lab_config_id")
+    private Long labConfigId;
+
     private String name;
 
     private String difficulty;
@@ -58,6 +64,16 @@ public class Experiment {
     public void setCategoryId(Long categoryId) {
         this.categoryId = categoryId;
     }
+
+
+    public Long getLabConfigId() {
+        return labConfigId;
+    }
+
+    public void setLabConfigId(Long labConfigId) {
+        this.labConfigId = labConfigId;
+    }
+
 
     public String getName() {
         return name;

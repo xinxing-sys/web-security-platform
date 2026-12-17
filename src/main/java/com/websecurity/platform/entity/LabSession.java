@@ -20,6 +20,12 @@ public class LabSession {
     @TableField("task_id")
     private Long taskId;
 
+    /**
+     * 关联通用靶场运行实例ID
+     */
+    @TableField("lab_instance_id")
+    private Long labInstanceId;
+
     @TableField("lab_type")
     private String labType;
 
@@ -184,5 +190,14 @@ public class LabSession {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+
+    public Long getLabInstanceId() {
+        return labInstanceId;
+    }
+
+    public void setLabInstanceId(Long labInstanceId) {
+        this.labInstanceId = labInstanceId;
     }
 }
