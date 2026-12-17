@@ -111,6 +111,48 @@ function setLabLink(accessUrl) {
 }
 
 /**
+ * 设置通用 URL 靶场入口。
+ * 只允许管理员配置的 HTTP/HTTPS 地址，不在平台服务器端代理请求。
+ */
+function setGenericLabLink() {
+    const link = document.getElementById("labLink");
+
+    try {
+        const base = new URL(currentExperiment.platformUrl);
+        if (!["http:", "https:"].includes(base.protocol)
+                || base.username || base.password) {
+            throw new Error("靶场地址必须是有效的 HTTP/HTTPS 地址");
+        }
+
+        const relativePath = String(currentExperiment.lessonCode || "").trim();
+        if (relativePath.includes("..")
+                || relativePath.includes("\\")
+                || /[?#]/.test(relativePath)
+                || /^(https?:)?\/\//i.test(relativePath)) {
+            throw new Error("实验相对路径不合法");
+        }
+
+        if (!base.pathname.endsWith("/")) {
+            base.pathname += "/";
+        }
+
+        const target = relativePath
+            ? new URL(relativePath.replace(/^\/+/, ""), base)
+            : base;
+
+        link.href = target.toString();
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "进入实验靶场";
+        link.hidden = false;
+    } catch (error) {
+        link.hidden = true;
+        link.removeAttribute("href");
+        showMessage(error.message || "通用靶场地址无效，请联系管理员", true);
+    }
+}
+
+/**
  * 渲染当前任务状态
  */
 function renderTaskState() {
@@ -135,10 +177,15 @@ function renderTaskState() {
             break;
 
         case "IN_PROGRESS":
-            description.textContent =
-                "实验正在进行中。点击下方按钮启动或进入专属DVWA靶场。";
-
-            setButton("启动 / 进入DVWA靶场");
+            if (String(currentExperiment?.platformType || "").toUpperCase() === "DVWA") {
+                description.textContent =
+                    "实验正在进行中。点击下方按钮启动或进入专属 DVWA 靶场。";
+                setButton("启动 / 进入 DVWA 靶场");
+            } else {
+                description.textContent =
+                    "实验正在进行中。点击下方按钮查看通用靶场入口。";
+                setButton("进入实验靶场");
+            }
             break;
 
         case "SUBMITTED":
@@ -769,7 +816,7 @@ async function startExperiment() {
             }
         );
 
-        showMessage("实验已经开始，可以启动DVWA靶场了！");
+        showMessage("实验已经开始，可以进入对应靶场了！");
         renderTaskState();
 
     } catch (error) {
@@ -792,15 +839,15 @@ async function startDvwaLab() {
         return;
     }
 
-    if (currentExperiment.platformType !== "DVWA") {
-        showMessage(
-            "当前实验尚未配置为DVWA平台，请联系管理员检查实验配置。",
-            true
-        );
+    if (String(currentExperiment.platformType || "").toUpperCase() !== "DVWA") {
+        // 通用 URL 靶场不创建 DVWA 容器会话，直接显示受配置约束的外部入口。
+        setGenericLabLink();
+        setButton("进入实验靶场");
+        showMessage("通用靶场入口已准备就绪。平台不会自动检测外部靶场的实验完成情况。");
         return;
     }
 
-    setButton("正在启动DVWA，请稍候...", true);
+    setButton("正在启动 DVWA，请稍候...", true);
     setLabLink(null);
 
     try {
