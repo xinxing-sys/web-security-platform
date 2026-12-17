@@ -268,6 +268,25 @@
                     </small>
                 </div>
 
+                <!-- 实验内容信息：与 admin-experiments.js 的 getFormData 字段保持一致 -->
+                <div class="form-item full">
+                    <label for="target">实验目标</label>
+                    <input type="text" id="target" maxlength="500"
+                           placeholder="请输入本实验的学习目标（可选）">
+                </div>
+
+                <div class="form-item full">
+                    <label for="description">实验描述</label>
+                    <textarea id="description" rows="3"
+                              placeholder="请输入实验内容简介（可选）"></textarea>
+                </div>
+
+                <div class="form-item full">
+                    <label for="steps">实验步骤</label>
+                    <textarea id="steps" rows="5"
+                              placeholder="请输入实验操作步骤（可选）"></textarea>
+                </div>
+
                 <input type="hidden" id="platformType" value="">
                 <!-- 实验状态 -->
                 <div class="form-item">
