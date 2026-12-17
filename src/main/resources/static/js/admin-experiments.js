@@ -362,7 +362,7 @@ function validateGenericLessonPath(path) {
 
     if (!value) return "";
 
-    if (/^(https?:)?\\/\\//i.test(value)
+    if (/^(https?:)?\/\//i.test(value)
             || value.includes("..")
             || value.includes("\\")
             || /[?#]/.test(value)
@@ -370,7 +370,7 @@ function validateGenericLessonPath(path) {
         throw new Error("通用靶场实验路径必须是安全的相对路径，不能包含域名、目录跳转、查询参数或锚点");
     }
 
-    return value.replace(/^\\/+/, "");
+    return value.replace(/^\/+/, "");
 }
 
 /* =====================================================
