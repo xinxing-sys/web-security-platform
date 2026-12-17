@@ -275,3 +275,15 @@ td {
         flex-wrap: wrap;
     }
 }
+.error-empty {
+    color: #94a3b8;
+}
+
+.lab-error-detail {
+    display: inline-block;
+    max-width: 280px;
+    color: #b91c1c;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}

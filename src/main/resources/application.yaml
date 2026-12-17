@@ -35,6 +35,7 @@ app:
 
 
   docker:
+    expiry-auto-reclaim-enabled: false
     executable: "C:/Program Files/Docker/Docker/resources/bin/docker.exe"
     compose-file: "D:/GraduationProject/tools/DVWA/managed/compose.yml"
     instances-dir: "D:/GraduationProject/tools/DVWA/managed/instances"

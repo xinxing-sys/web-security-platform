@@ -59,7 +59,16 @@ async function requestLabAction(id, action) {
     return result;
 }
 
-function getStatusClass(status) {
+function hasReclaimError(lab) {
+    return lab.status === "STOPPING"
+        && Boolean(lab.lastError);
+}
+
+function getStatusClass(status, lab) {
+    if (hasReclaimError(lab)) {
+        return "status-failed";
+    }
+
     switch (status) {
         case "RUNNING":
             return "status-running";
@@ -74,13 +83,17 @@ function getStatusClass(status) {
     }
 }
 
-function getStatusText(status) {
+function getStatusText(status, lab) {
+    if (hasReclaimError(lab)) {
+        return "回收待核查";
+    }
+
     const statusMap = {
         STARTING: "启动中",
         RUNNING: "运行中",
         STOPPING: "停止中",
         STOPPED: "已停止",
-        FAILED: "启动失败",
+        FAILED: "操作失败",
         EXPIRED: "已过期"
     };
 
@@ -102,9 +115,24 @@ function formatDate(value) {
 }
 
 /**
+ * 展示自动回收或其他操作的错误信息。
+ */
+function renderLastError(lab) {
+    if (!lab.lastError) {
+        return '<span class="error-empty">--</span>';
+    }
+
+    return `
+        <span class="lab-error-detail"
+              title="${escapeHtml(lab.lastError)}">
+            ${escapeHtml(lab.lastError)}
+        </span>
+    `;
+}
+
+/**
  * 根据实例状态生成可执行操作。
  */
-
 function renderActions(lab) {
     const id = Number(lab.id);
 
@@ -113,6 +141,11 @@ function renderActions(lab) {
     }
 
     const status = lab.status;
+
+    // 回收结果不确定，禁止自动重复操作。
+    if (hasReclaimError(lab)) {
+        return '<span class="action-disabled">等待人工核查</span>';
+    }
 
     // 正在执行操作时，不允许再次点击。
     if (status === "STARTING" || status === "STOPPING") {
@@ -179,7 +212,7 @@ function renderActions(lab) {
         `;
     }
 
-    // 已过期：实例已执行自动销毁，不允许再次操作。
+    // 已过期：实例已经执行自动销毁，不允许再次操作。
     if (status === "EXPIRED") {
         return '<span class="action-disabled">已销毁</span>';
     }
@@ -187,14 +220,13 @@ function renderActions(lab) {
     return '<span class="action-disabled">暂无操作</span>';
 }
 
-
 function renderLabRows(labs) {
     const tbody = document.getElementById("labTableBody");
 
     if (!labs.length) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="11" class="empty-cell">
+                <td colspan="12" class="empty-cell">
                     暂无靶场实例记录
                 </td>
             </tr>
@@ -203,14 +235,14 @@ function renderLabRows(labs) {
     }
 
     tbody.innerHTML = labs.map(lab => {
-        const statusClass = getStatusClass(lab.status);
+        const statusClass = getStatusClass(lab.status, lab);
 
         let accessCell = "--";
 
         if (lab.accessUrl) {
             const url = String(lab.accessUrl);
 
-            // 只允许访问本机 DVWA 地址
+            // 只允许访问本机 DVWA 地址。
             if (/^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(url)) {
                 accessCell = `
                     <a class="access-link"
@@ -232,17 +264,17 @@ function renderLabRows(labs) {
                 <td>${getContainerStatus(lab.dbRunning)}</td>
                 <td>
                     <span class="status-tag ${statusClass}">
-                        ${escapeHtml(getStatusText(lab.status))}
+                        ${escapeHtml(getStatusText(lab.status, lab))}
                     </span>
                 </td>
                 <td>${formatDate(lab.startedAt)}</td>
                 <td>${accessCell}</td>
+                <td>${renderLastError(lab)}</td>
                 <td>${renderActions(lab)}</td>
             </tr>
         `;
     }).join("");
 }
-
 
 function updateStatistics(labs) {
     document.getElementById("totalCount").textContent = labs.length;
@@ -257,7 +289,8 @@ function updateStatistics(labs) {
     document.getElementById("failedCount").textContent =
         labs.filter(item =>
             item.status === "FAILED" ||
-            item.status === "EXPIRED"
+            item.status === "EXPIRED" ||
+            hasReclaimError(item)
         ).length;
 
     document.getElementById("stoppedCount").textContent =
@@ -265,7 +298,6 @@ function updateStatistics(labs) {
             item.status === "STOPPED"
         ).length;
 }
-
 
 function showError(message) {
     const errorMessage = document.getElementById("errorMessage");
@@ -314,7 +346,7 @@ async function loadLabList() {
 
         document.getElementById("labTableBody").innerHTML = `
             <tr>
-                <td colspan="11" class="empty-cell">
+                <td colspan="12" class="empty-cell">
                     实例数据加载失败
                 </td>
             </tr>
