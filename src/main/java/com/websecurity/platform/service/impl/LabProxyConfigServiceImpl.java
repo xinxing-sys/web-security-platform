@@ -1,4 +1,3 @@
-
 package com.websecurity.platform.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -6,6 +5,7 @@ import com.websecurity.platform.entity.LabConfig;
 import com.websecurity.platform.entity.LabProxyConfig;
 import com.websecurity.platform.mapper.LabConfigMapper;
 import com.websecurity.platform.mapper.LabProxyConfigMapper;
+import com.websecurity.platform.service.LabProxyConfigService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -73,8 +73,8 @@ public class LabProxyConfigServiceImpl
 
         config.setAdapterType(adapter);
 
-        validatePath(config.getBasePath(), "平台代理基础路径", true);
-        validatePath(config.getUpstreamPath(), "上游路径", true);
+        validatePath(config.getBasePath(), "平台代理基础路径");
+        validatePath(config.getUpstreamPath(), "上游路径");
 
         LabProxyConfig old =
                 getByLabConfigId(config.getLabConfigId());
@@ -90,16 +90,10 @@ public class LabProxyConfigServiceImpl
 
     private void validatePath(
             String path,
-            String fieldName,
-            boolean required) {
+            String fieldName) {
 
         if (path == null || path.trim().isEmpty()) {
-
-            if (required) {
-                throw new IllegalArgumentException(fieldName + "不能为空");
-            }
-
-            return;
+            throw new IllegalArgumentException(fieldName + "不能为空");
         }
 
         String value = path.trim();
