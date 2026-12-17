@@ -180,6 +180,34 @@ public class AdminGenericLabController {
     }
 
     /**
+     * 启用 URL 接入靶场配置。
+     *
+     * POST /api/admin/generic-labs/configs/{id}/enable
+     * 仅管理员可操作；Docker 配置不允许通过此接口启用。
+     */
+    @PostMapping("/configs/{id}/enable")
+    public ApiResponse<?> enableUrlConfig(
+            @PathVariable Long id,
+            HttpSession session) {
+
+        try {
+            getAdmin(session);
+            labConfigService.enableUrlConfig(id);
+
+            return ApiResponse.success(
+                    "URL 靶场配置已启用，可在实验发布页面选择",
+                    labConfigService.getById(id)
+            );
+
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error(e.getMessage());
+
+        } catch (Exception e) {
+            return ApiResponse.error("启用靶场配置失败");
+        }
+    }
+
+    /**
      * 删除靶场配置
      *
      * DELETE /api/admin/generic-labs/configs/{id}
