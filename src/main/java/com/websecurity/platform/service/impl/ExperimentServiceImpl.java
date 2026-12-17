@@ -8,6 +8,8 @@ import com.websecurity.platform.entity.ExperimentTask;
 import com.websecurity.platform.entity.SysCategory;
 import com.websecurity.platform.mapper.ExperimentMapper;
 import com.websecurity.platform.mapper.ExperimentTaskMapper;
+import com.websecurity.platform.mapper.LabConfigMapper;
+import com.websecurity.platform.entity.LabConfig;
 import com.websecurity.platform.mapper.SysCategoryMapper;
 import com.websecurity.platform.service.ExperimentService;
 import org.springframework.stereotype.Service;
@@ -19,14 +21,17 @@ public class ExperimentServiceImpl implements ExperimentService {
     private final ExperimentMapper experimentMapper;
     private final ExperimentTaskMapper taskMapper;
     private final SysCategoryMapper categoryMapper;
+    private final LabConfigMapper labConfigMapper;
 
     public ExperimentServiceImpl(
             ExperimentMapper experimentMapper,
             ExperimentTaskMapper taskMapper,
-            SysCategoryMapper categoryMapper) {
+            SysCategoryMapper categoryMapper,
+            LabConfigMapper labConfigMapper) {
         this.experimentMapper = experimentMapper;
         this.taskMapper = taskMapper;
         this.categoryMapper = categoryMapper;
+        this.labConfigMapper = labConfigMapper;
     }
 
     @Override
@@ -102,16 +107,12 @@ public class ExperimentServiceImpl implements ExperimentService {
         validate(experiment);
 
         checkCategory(experiment.getCategoryId());
+        applyLabConfiguration(experiment);
 
         experiment.setId(null);
 
         if (experiment.getStatus() == null) {
             experiment.setStatus(1);
-        }
-
-        if (experiment.getPlatformType() == null
-                || experiment.getPlatformType().trim().isEmpty()) {
-            experiment.setPlatformType("DVWA");
         }
 
         experimentMapper.insert(experiment);
@@ -130,6 +131,7 @@ public class ExperimentServiceImpl implements ExperimentService {
         validate(experiment);
 
         checkCategory(experiment.getCategoryId());
+        applyLabConfiguration(experiment);
 
         experimentMapper.updateById(experiment);
     }
@@ -174,6 +176,68 @@ public class ExperimentServiceImpl implements ExperimentService {
                     "只能选择实验类型的分类"
             );
         }
+    }
+
+    /**
+     * 将实验关联到已启用的通用靶场配置。
+     *
+     * URL 靶场由学生浏览器直接访问；Docker 类型暂不开放学生端启动，
+     * 避免把尚未接入的通用容器生命周期误认为已经可用。
+     * labConfigId 为空时，仅兼容原有 DVWA 专属实例流程。
+     */
+    private void applyLabConfiguration(Experiment experiment) {
+
+        if (experiment.getLabConfigId() == null) {
+            String type = experiment.getPlatformType();
+
+            if (type == null || type.trim().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "请选择已启用的靶场配置"
+                );
+            }
+
+            if (!"DVWA".equalsIgnoreCase(type.trim())) {
+                throw new IllegalArgumentException(
+                        "非 DVWA 实验必须关联已启用的靶场配置"
+                );
+            }
+
+            experiment.setPlatformType("DVWA");
+
+            if (experiment.getPlatformUrl() == null
+                    || experiment.getPlatformUrl().trim().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "旧版 DVWA 实验必须填写靶场地址"
+                );
+            }
+            return;
+        }
+
+        LabConfig config = labConfigMapper.selectById(
+                experiment.getLabConfigId()
+        );
+
+        if (config == null) {
+            throw new IllegalArgumentException("所选靶场配置不存在");
+        }
+
+        if (!"ENABLED".equalsIgnoreCase(config.getStatus())) {
+            throw new IllegalArgumentException("所选靶场配置尚未启用");
+        }
+
+        if (!"URL".equalsIgnoreCase(config.getAccessMode())) {
+            throw new IllegalArgumentException(
+                    "当前学生端仅支持 URL 接入的通用靶场；Docker 靶场需完成专用适配后再开放"
+            );
+        }
+
+        if (config.getAccessUrl() == null
+                || config.getAccessUrl().trim().isEmpty()) {
+            throw new IllegalArgumentException("靶场配置缺少访问地址");
+        }
+
+        experiment.setPlatformType(config.getLabType());
+        experiment.setPlatformUrl(config.getAccessUrl().trim());
     }
 
     /**
