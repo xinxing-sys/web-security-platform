@@ -376,6 +376,19 @@
                             </button>
                         `;
 
+                        const enableButton = item.status !== "ENABLED"
+                                && item.accessMode === "URL"
+                            ? `
+                                <button
+                                    type="button"
+                                    class="action-button"
+                                    data-action="enable"
+                                    data-id="${id}">
+                                    启用
+                                </button>
+                            `
+                            : "";
+
             return `
                 <tr>
                     <td>${id}</td>
@@ -397,6 +410,7 @@
 
                                                     ${deployButton}
                                                     ${proxyButton}
+                                                    ${enableButton}
                             <button
                                 type="button"
                                 class="action-button"
@@ -621,6 +635,27 @@
     /**
      * 删除配置。
      */
+    async function enableUrlConfig(id) {
+        const confirmed = window.confirm(
+            "确认启用这个 URL 靶场配置吗？启用后，管理员可以将它关联到新发布的实验。请先确认访问地址属于你有权管理的教学靶场。"
+        );
+
+        if (!confirmed) return;
+
+        try {
+            clearMessages();
+            await requestJson(
+                `${API_BASE}/${encodeURIComponent(id)}/enable`,
+                { method: "POST" }
+            );
+            showSuccess("URL 靶场配置已启用。");
+            await loadConfigs();
+            await loadStatistics();
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+
     async function deleteConfig(id) {
         const confirmed = window.confirm(
             "确定要删除这条靶场配置吗？\n\n" +
@@ -1198,6 +1233,8 @@
                 openDeployConfig(id, button.dataset.name);
             } else if (action === "proxy") {
                 openProxyConfig(id, button.dataset.name);
+            } else if (action === "enable") {
+                enableUrlConfig(id);
             }
         });
 
