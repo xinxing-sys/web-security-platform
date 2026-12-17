@@ -21,4 +21,6 @@ public interface LabConfigService {
     void update(LabConfig config);
 
     void delete(Long id);
+
+    void enableUrlConfig(Long id);
 }
