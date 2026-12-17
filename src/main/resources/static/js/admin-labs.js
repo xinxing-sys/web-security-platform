@@ -104,6 +104,7 @@ function formatDate(value) {
 /**
  * 根据实例状态生成可执行操作。
  */
+
 function renderActions(lab) {
     const id = Number(lab.id);
 
@@ -113,10 +114,12 @@ function renderActions(lab) {
 
     const status = lab.status;
 
+    // 正在执行操作时，不允许再次点击。
     if (status === "STARTING" || status === "STOPPING") {
         return '<span class="action-disabled">处理中</span>';
     }
 
+    // 运行中：允许停止、回收。
     if (status === "RUNNING") {
         return `
             <div class="action-group">
@@ -136,6 +139,7 @@ function renderActions(lab) {
         `;
     }
 
+    // 已停止：允许重新启动、回收。
     if (status === "STOPPED") {
         return `
             <div class="action-group">
@@ -155,7 +159,8 @@ function renderActions(lab) {
         `;
     }
 
-    if (status === "FAILED" || status === "EXPIRED") {
+    // 操作失败：允许尝试恢复或回收。
+    if (status === "FAILED") {
         return `
             <div class="action-group">
                 <button
@@ -174,8 +179,14 @@ function renderActions(lab) {
         `;
     }
 
+    // 已过期：实例已执行自动销毁，不允许再次操作。
+    if (status === "EXPIRED") {
+        return '<span class="action-disabled">已销毁</span>';
+    }
+
     return '<span class="action-disabled">暂无操作</span>';
 }
+
 
 function renderLabRows(labs) {
     const tbody = document.getElementById("labTableBody");
@@ -232,12 +243,15 @@ function renderLabRows(labs) {
     }).join("");
 }
 
+
 function updateStatistics(labs) {
     document.getElementById("totalCount").textContent = labs.length;
 
     document.getElementById("runningCount").textContent =
         labs.filter(item =>
-            item.webRunning && item.dbRunning
+            item.status === "RUNNING" &&
+            item.webRunning &&
+            item.dbRunning
         ).length;
 
     document.getElementById("failedCount").textContent =
@@ -251,6 +265,7 @@ function updateStatistics(labs) {
             item.status === "STOPPED"
         ).length;
 }
+
 
 function showError(message) {
     const errorMessage = document.getElementById("errorMessage");
