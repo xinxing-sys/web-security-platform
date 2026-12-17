@@ -15,6 +15,9 @@ import com.websecurity.platform.service.ExperimentService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+
 @Service
 public class ExperimentServiceImpl implements ExperimentService {
 
@@ -238,6 +241,52 @@ public class ExperimentServiceImpl implements ExperimentService {
 
         experiment.setPlatformType(config.getLabType());
         experiment.setPlatformUrl(config.getAccessUrl().trim());
+        experiment.setLessonCode(validateGenericLessonPath(
+                experiment.getLessonCode()
+        ));
+    }
+
+    /**
+     * 校验通用靶场相对路径，阻止绝对 URL、目录跳转和编码绕过。
+     */
+    private String validateGenericLessonPath(String path) {
+
+        if (path == null || path.trim().isEmpty()) {
+            return null;
+        }
+
+        String value = path.trim();
+
+        try {
+            String decoded = URLDecoder.decode(
+                    value,
+                    StandardCharsets.UTF_8
+            );
+
+            if (decoded.startsWith("//")
+                    || decoded.contains("..")
+                    || decoded.contains("\\\\")
+                    || decoded.contains("?")
+                    || decoded.contains("#")
+                    || decoded.matches("(?i)^[a-z][a-z0-9+.-]*:.*")) {
+                throw new IllegalArgumentException(
+                        "通用靶场实验路径必须是安全的相对路径"
+                );
+            }
+
+            if (value.length() > 500) {
+                throw new IllegalArgumentException(
+                        "通用靶场实验路径不能超过500个字符"
+                );
+            }
+
+            return value.replaceAll("^/+", "");
+
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "通用靶场实验路径不合法：" + e.getMessage()
+            );
+        }
     }
 
     /**
