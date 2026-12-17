@@ -3,6 +3,8 @@ package com.websecurity.platform.controller;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.websecurity.platform.common.ApiResponse;
 import com.websecurity.platform.entity.Experiment;
+import com.websecurity.platform.entity.LabConfig;
+import com.websecurity.platform.mapper.LabConfigMapper;
 import com.websecurity.platform.service.ExperimentService;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,10 +16,13 @@ import java.util.Map;
 public class ExperimentController {
 
     private final ExperimentService experimentService;
+    private final LabConfigMapper labConfigMapper;
 
     public ExperimentController(
-            ExperimentService experimentService) {
+            ExperimentService experimentService,
+            LabConfigMapper labConfigMapper) {
         this.experimentService = experimentService;
+        this.labConfigMapper = labConfigMapper;
     }
 
     /**
@@ -82,6 +87,20 @@ public class ExperimentController {
             if (experiment.getStatus() == null
                     || experiment.getStatus() != 1) {
                 return ApiResponse.error("该实验当前不可用");
+            }
+
+            if (experiment.getLabConfigId() != null) {
+                LabConfig config = labConfigMapper.selectById(
+                        experiment.getLabConfigId()
+                );
+
+                if (config == null
+                        || !"ENABLED".equalsIgnoreCase(config.getStatus())
+                        || !"URL".equalsIgnoreCase(config.getAccessMode())) {
+                    return ApiResponse.error(
+                            "该实验关联的通用靶场配置当前不可用，请联系管理员"
+                    );
+                }
             }
 
             return ApiResponse.success(
