@@ -9,7 +9,7 @@ import com.websecurity.platform.entity.LabConfig;
 import com.websecurity.platform.entity.LabInstance;
 import com.websecurity.platform.mapper.ExperimentMapper;
 import com.websecurity.platform.mapper.LabConfigMapper;
-import com.websecurity.platform.mapper.LabConfigService;
+import com.websecurity.platform.service.LabConfigService;
 import com.websecurity.platform.mapper.LabInstanceMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
