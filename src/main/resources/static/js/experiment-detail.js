@@ -125,10 +125,18 @@ function setGenericLabLink() {
         }
 
         const relativePath = String(currentExperiment.lessonCode || "").trim();
-        if (relativePath.includes("..")
-                || relativePath.includes("\\")
-                || /[?#]/.test(relativePath)
-                || /^(https?:)?\/\//i.test(relativePath)) {
+        let decodedPath = relativePath;
+        try {
+            decodedPath = decodeURIComponent(relativePath);
+        } catch {
+            throw new Error("实验相对路径编码不合法");
+        }
+
+        if (decodedPath.includes("..")
+                || decodedPath.includes("\\")
+                || /[?#]/.test(decodedPath)
+                || /^(https?:)?\/\//i.test(decodedPath)
+                || decodedPath.startsWith("//")) {
             throw new Error("实验相对路径不合法");
         }
 
