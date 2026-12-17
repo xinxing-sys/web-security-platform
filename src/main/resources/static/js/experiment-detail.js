@@ -177,7 +177,7 @@ function renderTaskState() {
             break;
 
         case "IN_PROGRESS":
-            if (String(currentExperiment?.platformType || "").toUpperCase() === "DVWA") {
+            if (!currentExperiment?.labConfigId && String(currentExperiment?.platformType || "").toUpperCase() === "DVWA") {
                 description.textContent =
                     "实验正在进行中。点击下方按钮启动或进入专属 DVWA 靶场。";
                 setButton("启动 / 进入 DVWA 靶场");
@@ -279,7 +279,8 @@ async function loadMyTask() {
         if (
             currentTask &&
             currentTask.status === "IN_PROGRESS" &&
-            currentExperiment.platformType === "DVWA"
+            !currentExperiment.labConfigId &&
+            String(currentExperiment.platformType || "").toUpperCase() === "DVWA"
         ) {
             await loadExistingLabSession();
         } else {
@@ -839,7 +840,7 @@ async function startDvwaLab() {
         return;
     }
 
-    if (String(currentExperiment.platformType || "").toUpperCase() !== "DVWA") {
+    if (currentExperiment.labConfigId || String(currentExperiment.platformType || "").toUpperCase() !== "DVWA") {
         // 通用 URL 靶场不创建 DVWA 容器会话，直接显示受配置约束的外部入口。
         setGenericLabLink();
         setButton("进入实验靶场");
