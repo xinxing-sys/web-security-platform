@@ -388,8 +388,12 @@ public class DockerComposeManager {
         }
     }
 
+
     /**
      * 检查容器是否处于运行状态。
+     *
+     * 容器已经被删除时返回 false，
+     * 不让历史实例的失效容器ID影响管理员列表查询。
      */
     public boolean isContainerRunning(String containerId) {
 
@@ -407,10 +411,33 @@ public class DockerComposeManager {
         command.add("{{.State.Running}}");
         command.add(containerId);
 
-        String output = execute(command).trim();
+        try {
 
-        return "true".equalsIgnoreCase(output);
+            String output = execute(command).trim();
+
+            return "true".equalsIgnoreCase(output);
+
+        } catch (IllegalStateException e) {
+
+            String message = e.getMessage();
+
+            if (message != null) {
+
+                String lowerMessage = message.toLowerCase(
+                        java.util.Locale.ROOT
+                );
+
+                if (lowerMessage.contains("no such object")
+                        || lowerMessage.contains("no such container")) {
+
+                    return false;
+                }
+            }
+
+            throw e;
+        }
     }
+
 
     /**
      * 等待Web容器启动。

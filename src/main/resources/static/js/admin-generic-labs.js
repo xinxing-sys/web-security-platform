@@ -60,7 +60,39 @@
         detailModal: document.getElementById("detailModal"),
         detailContent: document.getElementById("detailContent"),
         closeDetailModal: document.getElementById("closeDetailModal"),
-        closeDetailButton: document.getElementById("closeDetailButton")
+        closeDetailButton: document.getElementById("closeDetailButton"),
+                // Docker 部署配置弹窗
+                deployModal: document.getElementById("deployModal"),
+                deployForm: document.getElementById("deployForm"),
+                deployLabConfigId: document.getElementById("deployLabConfigId"),
+                deployLabName: document.getElementById("deployLabName"),
+                deployType: document.getElementById("deployType"),
+                imageConfig: document.getElementById("imageConfig"),
+                imageConfigGroup: document.getElementById("imageConfigGroup"),
+                composeContent: document.getElementById("composeContent"),
+                composeContentGroup: document.getElementById("composeContentGroup"),
+                composeVersion: document.getElementById("composeVersion"),
+                projectName: document.getElementById("projectName"),
+                closeDeployModal: document.getElementById("closeDeployModal"),
+                cancelDeploy: document.getElementById("cancelDeploy"),
+                saveDeploy: document.getElementById("saveDeploy"),
+
+                // 代理配置弹窗
+                proxyModal: document.getElementById("proxyModal"),
+                proxyForm: document.getElementById("proxyForm"),
+                proxyLabConfigId: document.getElementById("proxyLabConfigId"),
+                proxyLabName: document.getElementById("proxyLabName"),
+                proxyEnabled: document.getElementById("proxyEnabled"),
+                basePath: document.getElementById("basePath"),
+                upstreamPath: document.getElementById("upstreamPath"),
+                adapterType: document.getElementById("adapterType"),
+                cookieConfig: document.getElementById("cookieConfig"),
+                headerConfig: document.getElementById("headerConfig"),
+                rewriteConfig: document.getElementById("rewriteConfig"),
+                customConfig: document.getElementById("customConfig"),
+                closeProxyModal: document.getElementById("closeProxyModal"),
+                cancelProxy: document.getElementById("cancelProxy"),
+                saveProxy: document.getElementById("saveProxy")
     };
 
     /**
@@ -320,6 +352,30 @@
             const statusClass = getStatusClass(item.status);
             const createdAt = escapeHtml(formatDate(item.createdAt));
 
+                        const deployButton = item.accessMode === "DOCKER"
+                            ? `
+                                <button
+                                    type="button"
+                                    class="action-button"
+                                    data-action="deploy"
+                                    data-id="${id}"
+                                    data-name="${name}">
+                                    部署配置
+                                </button>
+                            `
+                            : "";
+
+                        const proxyButton = `
+                            <button
+                                type="button"
+                                class="action-button"
+                                data-action="proxy"
+                                data-id="${id}"
+                                data-name="${name}">
+                                代理配置
+                            </button>
+                        `;
+
             return `
                 <tr>
                     <td>${id}</td>
@@ -338,6 +394,9 @@
                     <td>${createdAt}</td>
                     <td>
                         <div class="action-group">
+
+                                                    ${deployButton}
+                                                    ${proxyButton}
                             <button
                                 type="button"
                                 class="action-button"
@@ -596,6 +655,316 @@
         }
     }
 
+
+
+    // =====================================================
+    // Docker 部署配置
+    // =====================================================
+
+    function updateDeployTypeFields() {
+        const isImage = elements.deployType?.value === "IMAGE";
+
+        if (elements.imageConfigGroup) {
+            elements.imageConfigGroup.hidden = !isImage;
+        }
+
+        if (elements.composeContentGroup) {
+            elements.composeContentGroup.hidden = isImage;
+        }
+    }
+
+    function closeDeployModal() {
+        elements.deployModal?.classList.remove("show");
+    }
+
+    async function openDeployConfig(id, name) {
+        try {
+            clearMessages();
+
+            elements.deployForm.reset();
+            elements.deployLabConfigId.value = id;
+            elements.deployLabName.textContent =
+                `${name || "靶场"} - Docker 部署参数`;
+
+            const config = await requestJson(
+                `${API_BASE}/${encodeURIComponent(id)}/deploy-config`
+            );
+
+            if (config) {
+                elements.deployType.value = config.deployType || "IMAGE";
+                elements.imageConfig.value = config.imageConfig || "";
+                elements.composeContent.value = config.composeContent || "";
+                elements.composeVersion.value = config.composeVersion || "";
+                elements.projectName.value = config.projectName || "";
+            } else {
+                elements.deployType.value = "IMAGE";
+            }
+
+            updateDeployTypeFields();
+            elements.deployModal.classList.add("show");
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+
+    async function saveDeployConfig(event) {
+        event.preventDefault();
+        clearMessages();
+
+        const id = elements.deployLabConfigId.value;
+
+        if (!id) {
+            showError("靶场配置 ID 不正确。");
+            return;
+        }
+
+        const deployType = elements.deployType.value;
+        const imageConfig = elements.imageConfig.value.trim();
+        const composeContent = elements.composeContent.value.trim();
+
+        if (deployType === "IMAGE") {
+            if (!imageConfig) {
+                showError("请填写镜像配置 JSON。");
+                elements.imageConfig.focus();
+                return;
+            }
+
+            try {
+                JSON.parse(imageConfig);
+            } catch {
+                showError("镜像配置不是有效的 JSON 格式，请检查括号、引号和逗号。");
+                elements.imageConfig.focus();
+                return;
+            }
+        }
+
+        if (deployType === "COMPOSE" && !composeContent) {
+            showError("请填写 Docker Compose 内容。");
+            elements.composeContent.focus();
+            return;
+        }
+
+        const payload = {
+            deployType: deployType,
+            imageConfig: deployType === "IMAGE" ? imageConfig : null,
+            composeContent: deployType === "COMPOSE" ? composeContent : null,
+            composeVersion: elements.composeVersion.value.trim() || null,
+            projectName: elements.projectName.value.trim() || null
+        };
+
+        if (elements.saveDeploy) {
+            elements.saveDeploy.disabled = true;
+            elements.saveDeploy.textContent = "正在保存...";
+        }
+
+        try {
+            await requestJson(
+                `${API_BASE}/${encodeURIComponent(id)}/deploy-config`,
+                {
+                    method: "PUT",
+                    body: payload
+                }
+            );
+
+            closeDeployModal();
+            showSuccess(
+                "Docker 部署配置保存成功，当前等待安全检查。"
+            );
+        } catch (error) {
+            showError(error.message);
+        } finally {
+            if (elements.saveDeploy) {
+                elements.saveDeploy.disabled = false;
+                elements.saveDeploy.textContent = "保存部署配置";
+            }
+        }
+    }
+
+    // =====================================================
+    // 靶场代理配置
+    // =====================================================
+
+    function closeProxyModal() {
+        elements.proxyModal?.classList.remove("show");
+    }
+
+    function validateProxyPath(value, label) {
+        const path = value.trim();
+
+        if (!path) {
+            throw new Error(`请填写${label}。`);
+        }
+
+        if (!path.startsWith("/")) {
+            throw new Error(`${label}必须以 / 开头。`);
+        }
+
+        if (path.length > 500) {
+            throw new Error(`${label}不能超过 500 个字符。`);
+        }
+
+        if (
+            path.includes("..") ||
+            path.includes("\\") ||
+            path.includes("?") ||
+            path.includes("#")
+        ) {
+            throw new Error(
+                `${label}不能包含 ..、反斜杠、问号或井号。`
+            );
+        }
+
+        return path;
+    }
+
+    function validateOptionalJson(value, label) {
+        const text = value.trim();
+
+        if (!text) {
+            return null;
+        }
+
+        try {
+            JSON.parse(text);
+        } catch {
+            throw new Error(`${label}不是有效的 JSON 格式。`);
+        }
+
+        return text;
+    }
+
+    async function openProxyConfig(id, name) {
+        try {
+            clearMessages();
+
+            elements.proxyForm.reset();
+            elements.proxyLabConfigId.value = id;
+            elements.proxyLabName.textContent =
+                `${name || "靶场"} - 代理参数`;
+
+            // 新配置的默认值
+            elements.proxyEnabled.checked = true;
+            elements.basePath.value = `/lab/${id}`;
+            elements.upstreamPath.value = "/";
+            elements.adapterType.value = "GENERIC";
+
+            const config = await requestJson(
+                `${API_BASE}/${encodeURIComponent(id)}/proxy-config`
+            );
+
+            if (config) {
+                elements.proxyEnabled.checked =
+                    config.proxyEnabled !== false;
+
+                elements.basePath.value = config.basePath || "";
+                elements.upstreamPath.value = config.upstreamPath || "/";
+                elements.adapterType.value =
+                    config.adapterType || "GENERIC";
+
+                elements.cookieConfig.value = config.cookieConfig || "";
+                elements.headerConfig.value = config.headerConfig || "";
+                elements.rewriteConfig.value = config.rewriteConfig || "";
+                elements.customConfig.value = config.customConfig || "";
+            }
+
+            elements.proxyModal.classList.add("show");
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+
+    async function saveProxyConfig(event) {
+        event.preventDefault();
+        clearMessages();
+
+        const id = elements.proxyLabConfigId.value;
+
+        if (!id) {
+            showError("靶场配置 ID 不正确。");
+            return;
+        }
+
+        let basePath;
+        let upstreamPath;
+        let cookieConfig;
+        let headerConfig;
+        let rewriteConfig;
+        let customConfig;
+
+        try {
+            basePath = validateProxyPath(
+                elements.basePath.value,
+                "平台代理基础路径"
+            );
+
+            upstreamPath = validateProxyPath(
+                elements.upstreamPath.value,
+                "上游路径"
+            );
+
+            cookieConfig = validateOptionalJson(
+                elements.cookieConfig.value,
+                "Cookie 配置"
+            );
+
+            headerConfig = validateOptionalJson(
+                elements.headerConfig.value,
+                "Header 配置"
+            );
+
+            rewriteConfig = validateOptionalJson(
+                elements.rewriteConfig.value,
+                "路径重写配置"
+            );
+
+            customConfig = validateOptionalJson(
+                elements.customConfig.value,
+                "自定义配置"
+            );
+        } catch (error) {
+            showError(error.message);
+            return;
+        }
+
+        const payload = {
+            proxyEnabled: elements.proxyEnabled.checked,
+            basePath: basePath,
+            upstreamPath: upstreamPath,
+            adapterType: elements.adapterType.value,
+            cookieConfig: cookieConfig,
+            headerConfig: headerConfig,
+            rewriteConfig: rewriteConfig,
+            customConfig: customConfig
+        };
+
+        if (elements.saveProxy) {
+            elements.saveProxy.disabled = true;
+            elements.saveProxy.textContent = "正在保存...";
+        }
+
+        try {
+            await requestJson(
+                `${API_BASE}/${encodeURIComponent(id)}/proxy-config`,
+                {
+                    method: "PUT",
+                    body: payload
+                }
+            );
+
+            closeProxyModal();
+            showSuccess("靶场代理配置保存成功。");
+        } catch (error) {
+            showError(error.message);
+        } finally {
+            if (elements.saveProxy) {
+                elements.saveProxy.disabled = false;
+                elements.saveProxy.textContent = "保存代理配置";
+            }
+        }
+    }
+
+
+
     /**
      * 保存新增或编辑配置。
      */
@@ -745,6 +1114,56 @@
 
         elements.configForm?.addEventListener("submit", saveConfig);
 
+
+                // Docker 部署配置事件
+                elements.deployForm?.addEventListener(
+                    "submit",
+                    saveDeployConfig
+                );
+
+                elements.deployType?.addEventListener(
+                    "change",
+                    updateDeployTypeFields
+                );
+
+                elements.closeDeployModal?.addEventListener(
+                    "click",
+                    closeDeployModal
+                );
+
+                elements.cancelDeploy?.addEventListener(
+                    "click",
+                    closeDeployModal
+                );
+
+                elements.deployModal?.addEventListener("click", event => {
+                    if (event.target === elements.deployModal) {
+                        closeDeployModal();
+                    }
+                });
+
+                // 代理配置事件
+                elements.proxyForm?.addEventListener(
+                    "submit",
+                    saveProxyConfig
+                );
+
+                elements.closeProxyModal?.addEventListener(
+                    "click",
+                    closeProxyModal
+                );
+
+                elements.cancelProxy?.addEventListener(
+                    "click",
+                    closeProxyModal
+                );
+
+                elements.proxyModal?.addEventListener("click", event => {
+                    if (event.target === elements.proxyModal) {
+                        closeProxyModal();
+                    }
+                });
+
         elements.cancelButton?.addEventListener("click", closeConfigModal);
         elements.closeModal?.addEventListener("click", closeConfigModal);
 
@@ -775,6 +1194,10 @@
                 editConfig(id);
             } else if (action === "delete") {
                 deleteConfig(id);
+            } else if (action === "deploy") {
+                openDeployConfig(id, button.dataset.name);
+            } else if (action === "proxy") {
+                openProxyConfig(id, button.dataset.name);
             }
         });
 
@@ -796,6 +1219,8 @@
             if (event.key === "Escape") {
                 closeConfigModal();
                 closeDetailModal();
+                closeDeployModal();
+                closeProxyModal();
             }
         });
 
