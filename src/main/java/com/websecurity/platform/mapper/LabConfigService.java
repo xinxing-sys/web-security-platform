@@ -1,5 +1,5 @@
 
-package com.websecurity.platform.service;
+package com.websecurity.platform.mapper;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.websecurity.platform.entity.LabConfig;
