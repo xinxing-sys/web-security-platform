@@ -319,6 +319,15 @@ function getSelectedLessonPath() {
    ===================================================== */
 
 async function loadLabConfigs() {
+    const select = $("labConfigId");
+    select.innerHTML = '<option value="">请选择已启用的靶场</option>';
+
+    // 即使通用配置接口暂时不可用，也保留原有 DVWA 实验发布入口。
+    const legacyOption = document.createElement("option");
+    legacyOption.value = "LEGACY_DVWA";
+    legacyOption.textContent = "DVWA（旧版专属实例管理）";
+    select.appendChild(legacyOption);
+
     const data = await requestJson(
         "/api/admin/generic-labs/configs?pageNum=1&pageSize=100"
     );
@@ -327,15 +336,6 @@ async function loadLabConfigs() {
     labConfigs = records.filter(item =>
         item.status === "ENABLED" && item.accessMode === "URL"
     );
-
-    const select = $("labConfigId");
-    select.innerHTML = '<option value="">请选择已启用的靶场</option>';
-
-    // 旧版 DVWA 专属实例流程继续保留，不强制迁移旧实验数据
-    const legacyOption = document.createElement("option");
-    legacyOption.value = "LEGACY_DVWA";
-    legacyOption.textContent = "DVWA（旧版专属实例管理）";
-    select.appendChild(legacyOption);
 
     labConfigs.forEach(config => {
         const option = document.createElement("option");
