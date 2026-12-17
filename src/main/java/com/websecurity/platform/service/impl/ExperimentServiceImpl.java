@@ -1,6 +1,7 @@
 package com.websecurity.platform.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.websecurity.platform.entity.Experiment;
@@ -137,6 +138,17 @@ public class ExperimentServiceImpl implements ExperimentService {
         applyLabConfiguration(experiment);
 
         experimentMapper.updateById(experiment);
+
+        // MyBatis-Plus 默认不会把 null 字段写入数据库；
+        // 当管理员将通用靶场实验切回旧版 DVWA 流程时，需要明确清空关联ID。
+        if (experiment.getLabConfigId() == null) {
+            experimentMapper.update(
+                    null,
+                    new LambdaUpdateWrapper<Experiment>()
+                            .eq(Experiment::getId, experiment.getId())
+                            .set(Experiment::getLabConfigId, null)
+            );
+        }
     }
 
     @Override
