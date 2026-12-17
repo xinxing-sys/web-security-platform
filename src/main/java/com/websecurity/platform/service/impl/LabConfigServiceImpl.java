@@ -2,6 +2,7 @@
 package com.websecurity.platform.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.websecurity.platform.entity.Experiment;
@@ -178,6 +179,32 @@ public class LabConfigServiceImpl implements LabConfigService {
         }
 
         labConfigMapper.deleteById(id);
+    }
+
+    /**
+     * 启用 URL 接入靶场。
+     * Docker 配置必须经过独立部署与安全检查流程，不能通过此接口启用。
+     */
+    @Override
+    @Transactional
+    public void enableUrlConfig(Long id) {
+
+        LabConfig config = getById(id);
+
+        if (!"URL".equalsIgnoreCase(config.getAccessMode())) {
+            throw new IllegalArgumentException(
+                    "当前仅允许启用 URL 接入靶场；Docker 配置需完成部署和安全检查"
+            );
+        }
+
+        validateAccessUrl(config.getAccessUrl());
+
+        labConfigMapper.update(
+                null,
+                new LambdaUpdateWrapper<LabConfig>()
+                        .eq(LabConfig::getId, id)
+                        .set(LabConfig::getStatus, "ENABLED")
+        );
     }
 
     private void validate(LabConfig config) {
