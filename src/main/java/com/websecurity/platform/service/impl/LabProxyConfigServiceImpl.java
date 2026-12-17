@@ -6,7 +6,6 @@ import com.websecurity.platform.entity.LabConfig;
 import com.websecurity.platform.entity.LabProxyConfig;
 import com.websecurity.platform.mapper.LabConfigMapper;
 import com.websecurity.platform.mapper.LabProxyConfigMapper;
-import com.websecurity.platform.service.LabProxyConfigService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

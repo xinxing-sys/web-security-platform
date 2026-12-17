@@ -6,7 +6,6 @@ import com.websecurity.platform.entity.LabConfig;
 import com.websecurity.platform.entity.LabDeployConfig;
 import com.websecurity.platform.mapper.LabConfigMapper;
 import com.websecurity.platform.mapper.LabDeployConfigMapper;
-import com.websecurity.platform.service.LabDeployConfigService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
