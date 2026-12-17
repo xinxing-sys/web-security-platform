@@ -25,7 +25,7 @@
             <div>
                 <div class="eyebrow">ADMINISTRATION</div>
                 <h2>实验资源管理</h2>
-                <p>管理平台实验内容、实验分类及 DVWA 靶场配置。</p>
+                <p>管理平台实验内容、实验分类及已接入的通用 Web 靶场。</p>
             </div>
             <button type="button" class="primary-btn" id="addExperimentBtn">
                 ＋ 新增实验
@@ -191,124 +191,84 @@
                     </select>
                 </div>
 
-                <!-- 靶场类型：统一使用 DVWA -->
-                <input
-                        type="hidden"
-                        id="platformType"
-                        value="DVWA"
-                >
-
-                <!-- DVWA 模块选择 -->
-                <div class="form-item">
-                    <label for="dvwaModule">DVWA 漏洞模块 *</label>
-                    <select id="dvwaModule" required>
-                        <option value="">请选择 DVWA 漏洞模块</option>
-
-                        <option value="api">API 安全</option>
-                        <option value="authbypass">认证绕过</option>
-                        <option value="bac">访问控制</option>
-                        <option value="brute">暴力破解</option>
-                        <option value="captcha">验证码安全</option>
-                        <option value="cryptography">密码学</option>
-                        <option value="csp">内容安全策略（CSP）</option>
-                        <option value="csrf">跨站请求伪造（CSRF）</option>
-                        <option value="exec">命令注入</option>
-                        <option value="fi">文件包含</option>
-                        <option value="javascript">JavaScript 安全</option>
-                        <option value="open_redirect">开放重定向</option>
-                        <option value="sqli">SQL 注入</option>
-                        <option value="sqli_blind">SQL 盲注</option>
-                        <option value="upload">文件上传</option>
-                        <option value="weak_id">弱标识符</option>
-                        <option value="xss_d">DOM 型 XSS</option>
-                        <option value="xss_r">反射型 XSS</option>
-                        <option value="xss_s">存储型 XSS</option>
-
-                        <option value="CUSTOM">自定义路径</option>
+                <!-- 靶场配置选择 -->
+                <div class="form-item full">
+                    <label for="labConfigId">实验靶场 *</label>
+                    <select id="labConfigId" required>
+                        <option value="">正在加载可用靶场...</option>
                     </select>
-                </div>
-
-                <!-- 实验目标 -->
-                <div class="form-item full">
-                    <label for="target">实验目标</label>
-                    <textarea
-                            id="target"
-                            rows="2"
-                            placeholder="描述本实验需要达到的学习目标"
-                    ></textarea>
-                </div>
-
-                <!-- 实验描述 -->
-                <div class="form-item full">
-                    <label for="description">实验描述</label>
-                    <textarea
-                            id="description"
-                            rows="3"
-                            placeholder="请输入实验内容介绍"
-                    ></textarea>
-                </div>
-
-                <!-- 实验步骤 -->
-                <div class="form-item full">
-                    <label for="steps">实验步骤</label>
-                    <textarea
-                            id="steps"
-                            rows="5"
-                            placeholder="请输入实验操作步骤"
-                    ></textarea>
-                </div>
-
-                <!-- 靶场地址 -->
-                <div class="form-item full">
-                    <label for="platformUrl">DVWA 靶场地址 *</label>
-                    <input
-                            type="url"
-                            id="platformUrl"
-                            maxlength="500"
-                            required
-                            placeholder="例如 http://localhost:8086"
-                    >
                     <small class="field-hint">
-                        填写当前实验所使用的 DVWA 实例地址。
+                        选择管理员已启用的 URL 靶场。未关联通用配置的旧版 DVWA 实验仍可使用兼容入口。
                     </small>
                 </div>
 
-                <!-- DVWA 模块相对路径 -->
-                <div class="form-item full">
-                    <label for="lessonCode">DVWA 实验路径</label>
-                    <input
-                            type="text"
-                            id="lessonCode"
-                            maxlength="100"
-                            readonly
-                            placeholder="选择漏洞模块后自动生成路径"
-                    >
+                <!-- 旧版 DVWA 专属实例兼容配置 -->
+                <div id="legacyDvwaFields" class="form-item full" hidden>
+                    <div class="form-item">
+                        <label for="dvwaModule">DVWA 漏洞模块 *</label>
+                        <select id="dvwaModule">
+                            <option value="">请选择 DVWA 漏洞模块</option>
+                            <option value="api">API 安全</option>
+                            <option value="authbypass">认证绕过</option>
+                            <option value="bac">访问控制</option>
+                            <option value="brute">暴力破解</option>
+                            <option value="captcha">验证码安全</option>
+                            <option value="cryptography">密码学</option>
+                            <option value="csp">内容安全策略（CSP）</option>
+                            <option value="csrf">跨站请求伪造（CSRF）</option>
+                            <option value="exec">命令注入</option>
+                            <option value="fi">文件包含</option>
+                            <option value="javascript">JavaScript 安全</option>
+                            <option value="open_redirect">开放重定向</option>
+                            <option value="sqli">SQL 注入</option>
+                            <option value="sqli_blind">SQL 盲注</option>
+                            <option value="upload">文件上传</option>
+                            <option value="weak_id">弱标识符</option>
+                            <option value="xss_d">DOM 型 XSS</option>
+                            <option value="xss_r">反射型 XSS</option>
+                            <option value="xss_s">存储型 XSS</option>
+                            <option value="CUSTOM">自定义路径</option>
+                        </select>
+                    </div>
+
+                    <div class="form-item full">
+                        <label for="platformUrl">DVWA 靶场地址 *</label>
+                        <input type="url" id="platformUrl" maxlength="500"
+                               placeholder="例如 http://localhost:8086">
+                    </div>
+
+                    <div class="form-item full">
+                        <label for="lessonCode">DVWA 实验路径</label>
+                        <input type="text" id="lessonCode" maxlength="100" readonly
+                               placeholder="选择漏洞模块后自动生成路径">
+                    </div>
+
+                    <div class="form-item full">
+                        <details id="advancedPathSettings">
+                            <summary>高级设置：自定义 DVWA 实验路径</summary>
+                            <div class="advanced-path-content">
+                                <label for="customLessonCode">自定义路径</label>
+                                <input type="text" id="customLessonCode" maxlength="100"
+                                       placeholder="例如 vulnerabilities/sqli/">
+                                <small class="field-hint">
+                                    仅填写 DVWA vulnerabilities 目录下的相对路径。
+                                </small>
+                            </div>
+                        </details>
+                    </div>
+                </div>
+
+                <!-- 通用 URL 靶场入口路径 -->
+                <div id="genericLabFields" class="form-item full" hidden>
+                    <label for="genericLessonPath">靶场内实验路径（可选）</label>
+                    <input type="text" id="genericLessonPath" maxlength="500"
+                           placeholder="例如 /lesson/1 或 /training/sql-injection">
                     <small class="field-hint">
-                        系统根据所选漏洞模块生成相对路径。
+                        只填写相对路径，不要填写域名或完整 URL；留空时进入靶场配置的首页。
                     </small>
                 </div>
 
-                <!-- 高级自定义路径 -->
-                <div class="form-item full">
-                    <details id="advancedPathSettings">
-                        <summary>高级设置：自定义 DVWA 实验路径</summary>
-
-                        <div class="advanced-path-content">
-                            <label for="customLessonCode">自定义路径</label>
-                            <input
-                                    type="text"
-                                    id="customLessonCode"
-                                    maxlength="100"
-                                    placeholder="例如 vulnerabilities/sqli/"
-                            >
-                            <small class="field-hint">
-                                仅填写 DVWA vulnerabilities 目录下的相对路径。
-                                不要填写域名、端口或完整 URL。
-                            </small>
-                        </div>
-                    </details>
-                </div>
-
+                <input type="hidden" id="platformType" value="">
                 <!-- 实验状态 -->
                 <div class="form-item">
                     <label for="status">实验状态</label>
