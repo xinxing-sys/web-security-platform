@@ -257,6 +257,14 @@ public class LabExpiryScheduler {
      *
      * 保留STOPPING，等待管理员人工核查。
      */
+    /**
+     * 记录自动回收异常。
+     *
+     * RUNNING：预检查失败，尚未执行Docker销毁，保留RUNNING。
+     * STOPPING：Docker操作结果不确定，保留STOPPING并等待人工核查。
+     *
+     * 此方法只更新错误信息，不修改实例状态。
+     */
     private void recordReclaimFailure(
             Long sessionId,
             Exception exception) {
@@ -266,6 +274,27 @@ public class LabExpiryScheduler {
         }
 
         try {
+            LabSession current = labSessionMapper.selectById(sessionId);
+
+            if (current == null) {
+                System.err.println(
+                        "记录自动回收异常失败，实例记录不存在，ID：" + sessionId
+                );
+                return;
+            }
+
+            String currentStatus = current.getStatus();
+
+            if (!STATUS_RUNNING.equals(currentStatus)
+                    && !STATUS_STOPPING.equals(currentStatus)) {
+                System.err.println(
+                        "自动回收异常发生时实例状态已变化，不覆盖错误信息。ID："
+                                + sessionId
+                                + "，当前状态："
+                                + currentStatus
+                );
+                return;
+            }
 
             String message = exception.getMessage();
 
@@ -273,34 +302,35 @@ public class LabExpiryScheduler {
                 message = exception.getClass().getSimpleName();
             }
 
+            String errorPrefix = STATUS_STOPPING.equals(currentStatus)
+                    ? "自动回收结果不确定，需要人工核查："
+                    : "自动回收预检查失败（未执行Docker销毁）：";
+
             int updatedRows = labSessionMapper.update(
                     null,
                     new LambdaUpdateWrapper<LabSession>()
                             .eq(LabSession::getId, sessionId)
-                            .eq(
-                                    LabSession::getStatus,
-                                    STATUS_STOPPING
-                            )
+                            .eq(LabSession::getStatus, currentStatus)
                             .set(
                                     LabSession::getLastError,
-                                    "自动过期销毁需要人工核查："
-                                            + message
+                                    errorPrefix + message
                             )
             );
 
             System.err.println(
-                    "靶场实例自动销毁异常，记录ID："
+                    "靶场实例自动回收异常，记录ID："
                             + sessionId
-                            + "，数据库错误记录更新行数："
+                            + "，当前状态："
+                            + currentStatus
+                            + "，错误信息更新行数："
                             + updatedRows
                             + "，原因："
                             + message
             );
 
         } catch (Exception recordException) {
-
             System.err.println(
-                    "记录自动销毁异常时发生错误，记录ID："
+                    "记录自动回收异常时发生错误，记录ID："
                             + sessionId
                             + "，原因："
                             + recordException.getMessage()
