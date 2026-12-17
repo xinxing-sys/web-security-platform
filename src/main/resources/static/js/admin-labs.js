@@ -64,8 +64,13 @@ function hasReclaimError(lab) {
         && Boolean(lab.lastError);
 }
 
+function hasPrecheckError(lab) {
+    return lab.status === "RUNNING"
+        && Boolean(lab.lastError);
+}
+
 function getStatusClass(status, lab) {
-    if (hasReclaimError(lab)) {
+    if (hasReclaimError(lab) || hasPrecheckError(lab)) {
         return "status-failed";
     }
 
@@ -86,6 +91,10 @@ function getStatusClass(status, lab) {
 function getStatusText(status, lab) {
     if (hasReclaimError(lab)) {
         return "回收待核查";
+    }
+
+    if (hasPrecheckError(lab)) {
+        return "预检查失败（未销毁）";
     }
 
     const statusMap = {
@@ -290,7 +299,8 @@ function updateStatistics(labs) {
         labs.filter(item =>
             item.status === "FAILED" ||
             item.status === "EXPIRED" ||
-            hasReclaimError(item)
+            hasReclaimError(item) ||
+            hasPrecheckError(item)
         ).length;
 
     document.getElementById("stoppedCount").textContent =
