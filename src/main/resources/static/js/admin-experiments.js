@@ -7,6 +7,7 @@ let pageSize = 10;
 let totalPages = 1;
 let totalRecords = 0;
 let categories = [];
+let labConfigs = [];
 
 // DVWA 当前支持的模块
 const DVWA_MODULES = [
@@ -314,6 +315,65 @@ function getSelectedLessonPath() {
 }
 
 /* =====================================================
+   通用靶场配置
+   ===================================================== */
+
+async function loadLabConfigs() {
+    const data = await requestJson(
+        "/api/admin/generic-labs/configs?pageNum=1&pageSize=100"
+    );
+
+    const records = Array.isArray(data?.records) ? data.records : [];
+    labConfigs = records.filter(item =>
+        item.status === "ENABLED" && item.accessMode === "URL"
+    );
+
+    const select = $("labConfigId");
+    select.innerHTML = '<option value="">请选择已启用的靶场</option>';
+
+    // 旧版 DVWA 专属实例流程继续保留，不强制迁移旧实验数据
+    const legacyOption = document.createElement("option");
+    legacyOption.value = "LEGACY_DVWA";
+    legacyOption.textContent = "DVWA（旧版专属实例管理）";
+    select.appendChild(legacyOption);
+
+    labConfigs.forEach(config => {
+        const option = document.createElement("option");
+        option.value = String(config.id);
+        option.textContent = `${config.name}（${config.labType}）`;
+        select.appendChild(option);
+    });
+}
+
+function updateLabConfigFields() {
+    const selected = $("labConfigId").value;
+    const legacy = selected === "LEGACY_DVWA";
+
+    $("legacyDvwaFields").hidden = !legacy;
+    $("genericLabFields").hidden = !selected || legacy;
+    $("platformType").value = legacy ? "DVWA" : "";
+
+    $("dvwaModule").required = legacy;
+    $("platformUrl").required = legacy;
+}
+
+function validateGenericLessonPath(path) {
+    const value = String(path || "").trim();
+
+    if (!value) return "";
+
+    if (/^(https?:)?\\/\\//i.test(value)
+            || value.includes("..")
+            || value.includes("\\")
+            || /[?#]/.test(value)
+            || value.startsWith("//")) {
+        throw new Error("通用靶场实验路径必须是安全的相对路径，不能包含域名、目录跳转、查询参数或锚点");
+    }
+
+    return value.replace(/^\\/+/, "");
+}
+
+/* =====================================================
    分类管理
    ===================================================== */
 
@@ -573,8 +633,10 @@ function resetForm() {
 
     $("experimentId").value = "";
 
-    // 平台类型统一固定为 DVWA
-    $("platformType").value = "DVWA";
+    $("platformType").value = "";
+    $("labConfigId").value = "";
+    $("genericLessonPath").value = "";
+    updateLabConfigFields();
 
     $("difficulty").value = "BEGINNER";
     $("status").value = "1";
@@ -620,8 +682,13 @@ async function openEditModal(id) {
         $("difficulty").value =
             item.difficulty ?? "BEGINNER";
 
-        // 无论旧数据是什么类型，编辑时统一使用 DVWA
-        $("platformType").value = "DVWA";
+        if (item.labConfigId) {
+            $("labConfigId").value = String(item.labConfigId);
+            $("genericLessonPath").value = item.lessonCode ?? "";
+        } else if (String(item.platformType || "").toUpperCase() === "DVWA") {
+            $("labConfigId").value = "LEGACY_DVWA";
+        }
+        updateLabConfigFields();
 
         $("target").value = item.target ?? "";
 
@@ -633,8 +700,9 @@ async function openEditModal(id) {
 
         $("status").value = String(item.status ?? 1);
 
-        // 根据数据库中的路径回显 DVWA 模块
-        restoreModuleSelection(item.lessonCode ?? "");
+        if ($( "labConfigId" ).value === "LEGACY_DVWA") {
+            restoreModuleSelection(item.lessonCode ?? "");
+        }
 
         openModal("编辑实验");
 
@@ -663,36 +731,48 @@ function getFormData() {
         throw new Error("请选择实验分类");
     }
 
-    const platformUrl = $("platformUrl").value.trim();
+    const selectedLab = $("labConfigId").value;
 
-    if (!platformUrl) {
-        throw new Error("请填写 DVWA 靶场地址");
+    if (!selectedLab) {
+        throw new Error("请选择实验靶场");
     }
 
-    // 获取并校验最终实验路径
-    const lessonCode = getSelectedLessonPath();
-
-    return {
+    let payload = {
         categoryId: Number(categoryId),
-
         name,
-
         difficulty: $("difficulty").value,
-
         target: $("target").value.trim(),
-
         description: $("description").value.trim(),
-
         steps: $("steps").value.trim(),
-
-        platformType: "DVWA",
-
-        platformUrl,
-
-        lessonCode,
-
         status: Number($("status").value)
     };
+
+    if (selectedLab === "LEGACY_DVWA") {
+        const platformUrl = $("platformUrl").value.trim();
+        if (!platformUrl) {
+            throw new Error("请填写 DVWA 靶场地址");
+        }
+
+        payload.platformType = "DVWA";
+        payload.platformUrl = platformUrl;
+        payload.lessonCode = getSelectedLessonPath();
+        payload.labConfigId = null;
+    } else {
+        const config = labConfigs.find(item =>
+            String(item.id) === String(selectedLab)
+        );
+
+        if (!config) {
+            throw new Error("所选靶场配置不存在或未启用，请刷新配置列表");
+        }
+
+        payload.labConfigId = Number(config.id);
+        payload.lessonCode = validateGenericLessonPath(
+            $("genericLessonPath").value
+        );
+    }
+
+    return payload;
 }
 
 /**
@@ -808,6 +888,9 @@ function bindEvents() {
         saveExperiment
     );
 
+    // 靶场类型切换
+    $("labConfigId").addEventListener("change", updateLabConfigFields);
+
     // DVWA 模块切换
     $("dvwaModule").addEventListener(
         "change",
@@ -922,6 +1005,15 @@ async function init() {
 
         showToast("实验分类加载失败，请检查分类接口");
     }
+
+    try {
+        await loadLabConfigs();
+    } catch (error) {
+        console.error("靶场配置加载失败：", error);
+        showToast("靶场配置加载失败，请检查通用靶场管理页面");
+    }
+
+    updateLabConfigFields();
 
     await Promise.all([
         loadExperiments(),
