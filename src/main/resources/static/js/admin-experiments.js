@@ -362,11 +362,18 @@ function validateGenericLessonPath(path) {
 
     if (!value) return "";
 
-    if (/^(https?:)?\/\//i.test(value)
-            || value.includes("..")
-            || value.includes("\\")
-            || /[?#]/.test(value)
-            || value.startsWith("//")) {
+    let decoded = value;
+    try {
+        decoded = decodeURIComponent(value);
+    } catch {
+        throw new Error("通用靶场实验路径编码不正确");
+    }
+
+    if (/^(https?:)?\/\//i.test(decoded)
+            || decoded.includes("..")
+            || decoded.includes("\\")
+            || /[?#]/.test(decoded)
+            || decoded.startsWith("//")) {
         throw new Error("通用靶场实验路径必须是安全的相对路径，不能包含域名、目录跳转、查询参数或锚点");
     }
 
