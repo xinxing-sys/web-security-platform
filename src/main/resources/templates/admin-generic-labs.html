@@ -1,0 +1,517 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>通用靶场管理 - Web漏洞实验教学平台</title>
+    <link rel="stylesheet" href="/css/design-tokens.css">
+    <link rel="stylesheet" href="/css/admin-generic-labs.css">
+</head>
+<body>
+
+<header class="header">
+    <div class="brand">Web漏洞实验教学平台</div>
+    <div class="header-actions">
+        <a href="/admin" class="back-link">返回管理工作台</a>
+        <button type="button" class="button button-primary" id="refreshButton">
+            刷新列表
+        </button>
+    </div>
+</header>
+
+<main class="container">
+
+    <section class="page-heading">
+        <div>
+            <h1>通用靶场管理</h1>
+            <p>统一管理 Web 漏洞实验靶场配置、部署参数、代理设置及实例信息。</p>
+        </div>
+    </section>
+
+    <!-- 数据统计 -->
+    <section class="stat-grid">
+        <article class="stat-card">
+            <div class="stat-label">靶场配置总数</div>
+            <div class="stat-value" id="totalCount">--</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">草稿配置</div>
+            <div class="stat-value" id="draftCount">--</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">已启用配置</div>
+            <div class="stat-value" id="enabledCount">--</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">异常配置</div>
+            <div class="stat-value" id="errorCount">--</div>
+        </article>
+    </section>
+
+    <!-- 靶场配置列表 -->
+    <section class="panel">
+
+        <div class="panel-heading">
+            <div>
+                <h2>靶场配置列表</h2>
+                <p>支持配置不同类型的 Web 靶场及其访问方式。</p>
+            </div>
+
+            <button type="button" class="button button-primary" id="addButton">
+                + 新增靶场
+            </button>
+        </div>
+
+        <div id="errorMessage" class="message error-message" hidden></div>
+        <div id="successMessage" class="message success-message" hidden></div>
+
+        <!-- 筛选区域 -->
+        <div class="filter-grid">
+
+            <div class="form-item">
+                <label for="keywordInput">靶场名称</label>
+                <input
+                        type="text"
+                        id="keywordInput"
+                        placeholder="输入靶场名称关键词">
+            </div>
+
+            <div class="form-item">
+                <label for="labTypeFilter">靶场类型</label>
+                <select id="labTypeFilter">
+                    <option value="">全部类型</option>
+                    <option value="DVWA">DVWA</option>
+                    <option value="JUICE_SHOP">OWASP Juice Shop</option>
+                    <option value="PIKACHU">Pikachu</option>
+                    <option value="CUSTOM">自定义靶场</option>
+                </select>
+            </div>
+
+            <div class="form-item">
+                <label for="statusFilter">配置状态</label>
+                <select id="statusFilter">
+                    <option value="">全部状态</option>
+                    <option value="DRAFT">草稿</option>
+                    <option value="ENABLED">已启用</option>
+                    <option value="DISABLED">已停用</option>
+                    <option value="ERROR">异常</option>
+                </select>
+            </div>
+
+            <div class="filter-actions">
+                <button type="button" class="button button-primary" id="searchButton">
+                    查询
+                </button>
+                <button type="button" class="button button-light" id="resetButton">
+                    重置
+                </button>
+            </div>
+
+        </div>
+
+        <div class="table-toolbar">
+            <span id="resultText">正在加载靶场配置...</span>
+
+            <span>
+                每页显示
+                <select id="pageSize">
+                    <option value="10">10 条</option>
+                    <option value="20">20 条</option>
+                    <option value="50">50 条</option>
+                </select>
+            </span>
+        </div>
+
+        <!-- 数据表格 -->
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>靶场名称</th>
+                    <th>配置编码</th>
+                    <th>靶场类型</th>
+                    <th>接入方式</th>
+                    <th>访问地址</th>
+                    <th>配置状态</th>
+                    <th>创建时间</th>
+                    <th>操作</th>
+                </tr>
+                </thead>
+
+                <tbody id="labTableBody">
+                <tr>
+                    <td colspan="9" class="empty-cell">
+                        正在加载靶场配置...
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 分页 -->
+        <div class="pagination">
+            <span id="pageInfo">第 1 页</span>
+
+            <div class="page-buttons">
+                <button type="button" class="button button-light" id="prevButton">
+                    上一页
+                </button>
+
+                <button type="button" class="button button-light" id="nextButton">
+                    下一页
+                </button>
+            </div>
+        </div>
+
+    </section>
+
+    <footer class="page-footer">
+        基于 Java Web 的 Web 漏洞实验教学平台
+    </footer>
+
+</main>
+
+<!-- 新增、编辑靶场配置弹窗 -->
+<div class="modal-mask" id="configModal">
+
+    <div class="modal">
+
+        <div class="modal-header">
+            <div>
+                <h2 id="modalTitle">新增靶场配置</h2>
+                <p>填写靶场基本信息和访问方式。</p>
+            </div>
+
+            <button type="button" class="close-button" id="closeModal">
+                ×
+            </button>
+        </div>
+
+        <form id="configForm">
+
+            <input type="hidden" id="configId">
+
+            <div class="form-grid">
+
+                <div class="form-item">
+                    <label for="configName">靶场名称 *</label>
+                    <input
+                            type="text"
+                            id="configName"
+                            maxlength="100"
+                            required
+                            placeholder="例如：DVWA 靶场">
+                </div>
+
+                <div class="form-item">
+                    <label for="configCode">配置编码 *</label>
+                    <input
+                            type="text"
+                            id="configCode"
+                            maxlength="50"
+                            required
+                            pattern="[A-Za-z0-9_-]{2,50}"
+                            placeholder="例如：DVWA_MAIN">
+                </div>
+
+                <div class="form-item">
+                    <label for="configType">靶场类型 *</label>
+                    <select id="configType" required>
+                        <option value="DVWA">DVWA</option>
+                        <option value="JUICE_SHOP">OWASP Juice Shop</option>
+                        <option value="PIKACHU">Pikachu</option>
+                        <option value="CUSTOM">自定义靶场</option>
+                    </select>
+                </div>
+
+                <div class="form-item">
+                    <label for="accessMode">接入方式 *</label>
+                    <select id="accessMode" required>
+                        <option value="URL">已有靶场 URL</option>
+                        <option value="DOCKER">Docker 部署</option>
+                    </select>
+                </div>
+
+                <div class="form-item full">
+                    <label for="accessUrl">访问地址</label>
+                    <input
+                            type="url"
+                            id="accessUrl"
+                            maxlength="500"
+                            placeholder="例如：http://localhost:8086">
+                    <small>
+                        URL 接入方式需要填写 HTTP 或 HTTPS 地址。
+                        Docker 接入方式的部署参数在后续配置页面中设置。
+                    </small>
+                </div>
+
+                <div class="form-item full">
+                    <label for="configDescription">靶场描述</label>
+                    <textarea
+                            id="configDescription"
+                            rows="4"
+                            maxlength="5000"
+                            placeholder="介绍靶场用途、适用实验及相关说明"></textarea>
+                </div>
+
+            </div>
+
+            <div class="form-tip">
+                新增配置后默认进入草稿状态。当前页面只管理靶场配置，
+                不会自动启动 Docker 容器或访问填写的 URL。
+            </div>
+
+            <div class="modal-actions">
+                <button
+                        type="button"
+                        class="button button-light"
+                        id="cancelButton">
+                    取消
+                </button>
+
+                <button
+                        type="submit"
+                        class="button button-primary"
+                        id="saveButton">
+                    保存配置
+                </button>
+            </div>
+
+        </form>
+
+    </div>
+
+</div>
+
+<!-- 配置详情弹窗 -->
+<div class="modal-mask" id="detailModal">
+
+    <div class="modal">
+
+        <div class="modal-header">
+            <div>
+                <h2>靶场配置详情</h2>
+                <p>查看当前靶场的基本信息。</p>
+            </div>
+
+            <button type="button" class="close-button" id="closeDetailModal">
+                ×
+            </button>
+        </div>
+
+        <div id="detailContent" class="detail-content">
+            正在加载...
+        </div>
+
+        <div class="modal-actions">
+            <button
+                    type="button"
+                    class="button button-light"
+                    id="closeDetailButton">
+                关闭
+            </button>
+        </div>
+
+    </div>
+
+</div>
+
+<!-- Docker 部署配置弹窗 -->
+<div class="modal-mask" id="deployModal">
+    <div class="modal">
+        <div class="modal-header">
+            <div>
+                <h2>Docker 部署配置</h2>
+                <p id="deployLabName">配置当前靶场的 Docker 部署参数</p>
+            </div>
+            <button type="button" class="close-button" id="closeDeployModal">×</button>
+        </div>
+
+        <form id="deployForm">
+            <input type="hidden" id="deployLabConfigId">
+
+            <div class="form-grid">
+                <div class="form-item full">
+                    <label for="deployType">部署类型 *</label>
+                    <select id="deployType" required>
+                        <option value="IMAGE">Docker 镜像部署</option>
+                        <option value="COMPOSE">Docker Compose 部署</option>
+                    </select>
+                </div>
+
+                <div class="form-item full" id="imageConfigGroup">
+                    <label for="imageConfig">镜像配置 JSON *</label>
+                    <textarea
+                            id="imageConfig"
+                            rows="7"
+                            placeholder='{"image":"vulnerable-lab:latest","ports":["8080:80"]}'
+                    ></textarea>
+                    <small>填写镜像部署所需的 JSON 配置。当前仅保存配置，不会启动容器。</small>
+                </div>
+
+                <div class="form-item full" id="composeContentGroup" hidden>
+                    <label for="composeContent">Docker Compose 内容 *</label>
+                    <textarea
+                            id="composeContent"
+                            rows="12"
+                            placeholder="services:&#10;  web:&#10;    image: example:latest&#10;    ports:&#10;      - '8080:80'"
+                    ></textarea>
+                    <small>填写 Compose YAML 内容。保存后仍需经过安全检查，当前不会执行。</small>
+                </div>
+
+                <div class="form-item">
+                    <label for="composeVersion">Compose 版本</label>
+                    <input
+                            type="text"
+                            id="composeVersion"
+                            maxlength="30"
+                            placeholder="例如：3.8"
+                    >
+                </div>
+
+                <div class="form-item">
+                    <label for="projectName">项目名称</label>
+                    <input
+                            type="text"
+                            id="projectName"
+                            maxlength="100"
+                            placeholder="例如：dvwa-lab"
+                    >
+                </div>
+            </div>
+
+            <div class="form-tip">
+                安全提示：保存部署配置后，后端会将配置状态设置为 PENDING，并清空旧安全检查结果。
+                当前版本不执行 Docker 命令，不要填写真实密码、令牌等敏感信息。
+            </div>
+
+            <div class="modal-actions">
+                <button type="button" class="button button-light" id="cancelDeploy">
+                    取消
+                </button>
+                <button type="submit" class="button button-primary" id="saveDeploy">
+                    保存部署配置
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 代理配置弹窗 -->
+<div class="modal-mask" id="proxyModal">
+    <div class="modal">
+        <div class="modal-header">
+            <div>
+                <h2>靶场代理配置</h2>
+                <p id="proxyLabName">配置当前靶场的代理参数</p>
+            </div>
+            <button type="button" class="close-button" id="closeProxyModal">×</button>
+        </div>
+
+        <form id="proxyForm">
+            <input type="hidden" id="proxyLabConfigId">
+
+            <div class="form-grid">
+                <div class="form-item full">
+                    <label class="checkbox-row" for="proxyEnabled">
+                        <input type="checkbox" id="proxyEnabled">
+                        保存为启用状态
+                    </label>
+                    <small>这里只保存启用标记，不代表实际代理转发已经生效。</small>
+                </div>
+
+                <div class="form-item">
+                    <label for="basePath">平台代理基础路径 *</label>
+                    <input
+                            type="text"
+                            id="basePath"
+                            required
+                            maxlength="500"
+                            placeholder="/lab/example"
+                    >
+                </div>
+
+                <div class="form-item">
+                    <label for="upstreamPath">上游路径 *</label>
+                    <input
+                            type="text"
+                            id="upstreamPath"
+                            required
+                            maxlength="500"
+                            placeholder="/"
+                    >
+                </div>
+
+                <div class="form-item full">
+                    <label for="adapterType">代理适配器类型</label>
+                    <select id="adapterType">
+                        <option value="GENERIC">通用适配器</option>
+                        <option value="DVWA">DVWA 适配器</option>
+                        <option value="JUICE_SHOP">OWASP Juice Shop 适配器</option>
+                        <option value="CUSTOM">自定义适配器</option>
+                    </select>
+                </div>
+
+                <div class="form-item full">
+                    <label for="cookieConfig">Cookie 配置 JSON</label>
+                    <textarea
+                            id="cookieConfig"
+                            rows="4"
+                            placeholder="{}"
+                    ></textarea>
+                </div>
+
+                <div class="form-item full">
+                    <label for="headerConfig">Header 配置 JSON</label>
+                    <textarea
+                            id="headerConfig"
+                            rows="4"
+                            placeholder="{}"
+                    ></textarea>
+                </div>
+
+                <div class="form-item full">
+                    <label for="rewriteConfig">路径重写配置 JSON</label>
+                    <textarea
+                            id="rewriteConfig"
+                            rows="4"
+                            placeholder="{}"
+                    ></textarea>
+                </div>
+
+                <div class="form-item full">
+                    <label for="customConfig">自定义配置 JSON</label>
+                    <textarea
+                            id="customConfig"
+                            rows="4"
+                            placeholder="{}"
+                    ></textarea>
+                </div>
+            </div>
+
+            <div class="form-tip">
+                注意：平台代理基础路径和上游路径必须以 / 开头，不能包含 ..、反斜杠、问号或井号。
+                当前版本只保存代理参数，不执行实际代理转发。
+            </div>
+
+            <div class="modal-actions">
+                <button type="button" class="button button-light" id="cancelProxy">
+                    取消
+                </button>
+                <button type="submit" class="button button-primary" id="saveProxy">
+                    保存代理配置
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="/js/admin-generic-labs.js"></script>
+
+</body>
+</html>
