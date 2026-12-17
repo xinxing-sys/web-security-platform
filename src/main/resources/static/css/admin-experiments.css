@@ -602,3 +602,9 @@ tbody tr:hover {
         padding: 18px;
     }
 }
+
+/* 修复表单分区的 hidden 属性被 .form-item display:flex 覆盖的问题 */
+#legacyDvwaFields[hidden],
+#genericLabFields[hidden] {
+    display: none !important;
+}
